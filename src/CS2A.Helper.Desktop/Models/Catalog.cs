@@ -1,6 +1,6 @@
 namespace CS2A.Helper.Desktop.Models;
 
-public sealed record Lottery(int Id, string Name, string Price, string Period, int CycleMinutes, string DepositCondition);
+public sealed record Lottery(int Id, string Name, string Price, string Period, int CycleMinutes, string DepositCondition, string ImageUrl = "");
 public static class Catalog
 {
     public static readonly string[] Mirrors = ["cs2a.run", "csgouv.run", "cs2run.bet", "cs2b.run", "cs2t.run", "runcase.org", "csgorun.games"];
