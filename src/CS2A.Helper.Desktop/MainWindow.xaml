@@ -338,7 +338,7 @@
             <TextBlock Text="CS2A.RU · ВСТРОЕННЫЙ БРАУЗЕР" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
             <Button DockPanel.Dock="Right" Content="ОБНОВИТЬ" Style="{StaticResource SecondaryButton}" Padding="9,5" Click="BrowserReload_Click"/>
            </DockPanel>
-           <wv2:WebView2CompositionControl x:Name="SiteBrowser" Grid.Row="1" DefaultBackgroundColor="#0B1119"/>
+           <Grid x:Name="BrowserHost" Grid.Row="1"/>
           </Grid>
          </Border>
          <Border Grid.Column="1" Style="{StaticResource PanelBorder}" Margin="8,0,0,0">
@@ -365,6 +365,16 @@
        <StackPanel x:Name="AccountPage" Visibility="Collapsed">
         <TextBlock Text="АККАУНТ / ЛОКАЛЬНАЯ СЕССИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Подключение CS2A" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
+        <Border x:Name="MultiAccountPanel" Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left" Margin="0,0,0,14" Visibility="Collapsed">
+         <StackPanel>
+          <TextBlock Text="МУЛЬТИАККАУНТЫ / PREMIUM" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
+          <TextBlock Text="Изолированные профили CS2A" FontSize="17" FontWeight="SemiBold" Margin="0,7,0,5"/>
+          <TextBlock Text="У каждого профиля отдельная авторизация, cookies и данные встроенного браузера." FontSize="11" Foreground="#94A1AF" Margin="0,0,0,12"/>
+          <ComboBox x:Name="AccountProfilesBox" DisplayMemberPath="Username" SelectedValuePath="Id" SelectionChanged="AccountProfilesBox_SelectionChanged" MinHeight="38"/>
+          <Button x:Name="AddAccountProfileButton" Content="ДОБАВИТЬ АККАУНТ" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="AddAccountProfile_Click"/>
+          <TextBlock x:Name="MultiAccountStatusText" Text="Профили хранятся локально и защищены Windows DPAPI." FontSize="10" Foreground="#8190A0" Margin="0,10,0,0"/>
+         </StackPanel>
+        </Border>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
           <TextBlock Text="ПОДПИСКА" Style="{StaticResource Eyebrow}"/>
