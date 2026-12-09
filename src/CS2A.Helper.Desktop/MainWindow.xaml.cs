@@ -187,7 +187,6 @@ public partial class MainWindow : Window
         else
             _automation.StopRaffles();
         RefreshRaffleAutoButtons();
-        RefreshRaffleAutoButtons();
     }
 
     private void ApplyAutomationSettings()
@@ -195,7 +194,9 @@ public partial class MainWindow : Window
         if (_settings.FarmAutoClaim) _automation.StartFarm(CredentialStore.Load, () => _settings.FarmAutoSell);
         else _automation.StopFarm();
         if (_settings.RafflesAutoJoin) _automation.StartRaffles(CredentialStore.Load);
+        else if (_settings.AutoRaffleIds.Count > 0) _automation.StartRaffles(CredentialStore.Load, _settings.AutoRaffleIds);
         else _automation.StopRaffles();
+        RefreshRaffleAutoButtons();
     }
 
     private void Automation_StateChanged(AutomationSnapshot snapshot)
@@ -464,6 +465,7 @@ public partial class MainWindow : Window
 
     private static IEnumerable<Button> FindButtons(DependencyObject root)
     {
+        if (root is not Visual) yield break;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
             var child = VisualTreeHelper.GetChild(root, i);
