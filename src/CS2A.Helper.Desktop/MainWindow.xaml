@@ -14,14 +14,14 @@
  </Window.Triggers>
  <Border BorderBrush="#293545" BorderThickness="1" Background="#080B10">
   <Grid>
-   <Grid.ColumnDefinitions><ColumnDefinition Width="238"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-   <Border Grid.Column="0" Background="#0C121A" BorderBrush="#273442" BorderThickness="0,0,1,0">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="0"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Border Grid.Column="0" Visibility="Collapsed" Background="#111114" BorderBrush="#303035" BorderThickness="0,0,1,0">
     <Grid Margin="17,22,17,17">
      <Grid.RowDefinitions><RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <StackPanel>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-       <Border Width="38" Height="38" CornerRadius="6" Background="#C5F36A">
-        <TextBlock Text="C" Foreground="#0A1007" FontWeight="Black" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       <Border Width="38" Height="38" CornerRadius="6" Background="#83A9D6">
+        <TextBlock Text="😊" Foreground="#0A1007" FontWeight="Black" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/>
        </Border>
        <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
         <TextBlock Text="CS2A" FontSize="18" FontWeight="Black" Foreground="#F3F6F8"/>
@@ -61,13 +61,26 @@
      <Grid Margin="27,0,27,0">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-       <Border x:Name="HeaderGlow" Width="5" Height="24" Background="#C5F36A" CornerRadius="2" Opacity=".22"/>
+       <Button Content="☰" Width="38" Height="34" Margin="0,0,12,0" Style="{StaticResource SecondaryButton}" FontSize="18" Padding="0" Click="MenuButton_Click">
+        <Button.ContextMenu><ContextMenu>
+         <MenuItem Header="😊  Обзор" Tag="Dashboard" Click="MenuItem_Click"/>
+         <MenuItem Header="Промокоды" Tag="Promo" Click="MenuItem_Click"/>
+         <MenuItem Header="Ферма" Tag="Farm" Click="MenuItem_Click"/>
+         <MenuItem Header="Розыгрыши" Tag="Raffles" Click="MenuItem_Click"/>
+         <MenuItem Header="Чат" Tag="Spam" Click="MenuItem_Click"/>
+         <Separator/>
+         <MenuItem Header="Аккаунт" Tag="Account" Click="MenuItem_Click"/>
+         <MenuItem Header="Настройки" Tag="Settings" Click="MenuItem_Click"/>
+         <MenuItem Header="Журнал событий" Tag="Logs" Click="MenuItem_Click"/>
+        </ContextMenu></Button.ContextMenu>
+       </Button>
+       <Border x:Name="HeaderGlow" Width="5" Height="24" Background="#83A9D6" CornerRadius="2" Opacity=".22"/>
        <TextBlock x:Name="PageHeading" Text="Обзор" FontSize="15" FontWeight="Bold" Margin="13,0,0,0" VerticalAlignment="Center"/>
        <TextBlock Text="/" Foreground="#4F5C6B" Margin="13,0" VerticalAlignment="Center"/>
        <TextBlock x:Name="PageSubheading" Text="Сводка и автоматизация" FontSize="11" Foreground="#8E9BAA" VerticalAlignment="Center"/>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-       <Ellipse x:Name="HeaderPulse" Width="7" Height="7" Fill="#C5F36A" Margin="0,0,8,0"/>
+       <Ellipse x:Name="HeaderPulse" Width="7" Height="7" Fill="#83A9D6" Margin="0,0,8,0"/>
        <TextBlock x:Name="TopStatusText" Text="Ожидание авторизации" Foreground="#B6C2CE" FontSize="11" VerticalAlignment="Center" Margin="0,0,18,0"/>
        <TextBlock x:Name="ClockText" Text="--:--:--" FontSize="11" Foreground="#7C8998" FontFamily="Consolas" VerticalAlignment="Center"/>
       </StackPanel>
@@ -82,7 +95,7 @@
          <Border Grid.Column="0" Background="#111A24" BorderBrush="#2C3B48" BorderThickness="1" CornerRadius="7" Padding="30" Margin="0,0,12,0">
           <Grid>
            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-           <TextBlock Text="CS2A / ОПЕРАЦИОННЫЙ ЦЕНТР" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+           <TextBlock Text="CS2A / ОПЕРАЦИОННЫЙ ЦЕНТР" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
            <StackPanel Grid.Row="1" VerticalAlignment="Center">
             <TextBlock Text="Не следи за рутиной.&#10;Пусть она работает." FontSize="34" FontWeight="Bold" LineHeight="42" Margin="0,12,0,10"/>
             <TextBlock Text="Промокоды, ежедневное яйцо и розыгрыши — в одном настольном клиенте." FontSize="13" Foreground="#A1ADBA" MaxWidth="530"/>
@@ -96,7 +109,7 @@
          <Border Grid.Column="1" Background="#0F151D" BorderBrush="#2C3B48" BorderThickness="1" CornerRadius="7" Padding="22">
           <StackPanel>
            <TextBlock Text="АКТИВНЫЕ ПРОЦЕССЫ" Style="{StaticResource Eyebrow}"/>
-           <TextBlock x:Name="DashboardActiveCount" Text="00" FontSize="68" FontWeight="Light" Foreground="#C5F36A" Margin="0,8,0,0"/>
+           <TextBlock x:Name="DashboardActiveCount" Text="00" FontSize="68" FontWeight="Light" Foreground="#83A9D6" Margin="0,8,0,0"/>
            <TextBlock Text="автоматизаций сейчас работает" FontSize="12" Foreground="#A0ADBA" Margin="0,-2,0,16"/>
            <Border Height="1" Background="#293545"/>
            <TextBlock Text="БЛИЖАЙШАЯ ЗАДАЧА" Style="{StaticResource Eyebrow}" Margin="0,16,0,7"/>
@@ -144,7 +157,7 @@
        </StackPanel>
 
        <StackPanel x:Name="PromoPage" Visibility="Collapsed">
-        <TextBlock Text="ПРОМОКОДЫ / АКТИВАЦИЯ" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+        <TextBlock Text="ПРОМОКОДЫ / АКТИВАЦИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Очередь и мониторинг" FontSize="29" FontWeight="Bold" Margin="0,7,0,17"/>
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -223,7 +236,7 @@
        </StackPanel>
 
        <StackPanel x:Name="FarmPage" Visibility="Collapsed">
-        <TextBlock Text="ФЕРМА / ЕЖЕДНЕВНАЯ НАГРАДА" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+        <TextBlock Text="ФЕРМА / ЕЖЕДНЕВНАЯ НАГРАДА" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Забрать. Открыть. Продать." FontSize="29" FontWeight="Bold" Margin="0,7,0,17"/>
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -255,7 +268,7 @@
        </StackPanel>
 
        <StackPanel x:Name="RafflesPage" Visibility="Collapsed">
-        <TextBlock Text="РОЗЫГРЫШИ / AUTO JOIN" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+        <TextBlock Text="РОЗЫГРЫШИ / AUTO JOIN" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Каталог и расписание" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" Padding="18" Margin="0,0,0,13">
          <Grid>
@@ -284,7 +297,7 @@
                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"/>
                <TextBlock Text="{Binding DepositCondition}" FontSize="10" Foreground="#8997A6" Margin="0,4,0,0"/>
               </StackPanel>
-              <TextBlock Grid.Column="1" Text="{Binding Price}" Foreground="#C5F36A" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding Price}" Foreground="#83A9D6" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
               <Button Grid.Column="2" Content="АВТО · ВЫКЛ" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="10,7" Margin="0,0,7,0" Click="ToggleRaffleAuto_Click" Loaded="RaffleAutoButton_Loaded"/>
               <Button Grid.Column="3" Content="УЧАСТВОВАТЬ" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="13,7" Click="JoinRaffle_Click"/>
              </Grid>
@@ -298,7 +311,7 @@
        </StackPanel>
 
        <StackPanel x:Name="SpamPage" Visibility="Collapsed">
-        <TextBlock Text="ЧАТ / WEBVIEW2" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+        <TextBlock Text="ЧАТ / WEBVIEW2" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Браузер и автоматизация чата" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -334,7 +347,7 @@
        </StackPanel>
 
        <StackPanel x:Name="AccountPage" Visibility="Collapsed">
-        <TextBlock Text="АККАУНТ / ЛОКАЛЬНАЯ СЕССИЯ" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+        <TextBlock Text="АККАУНТ / ЛОКАЛЬНАЯ СЕССИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Подключение CS2A" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
@@ -352,7 +365,7 @@
        </StackPanel>
 
        <StackPanel x:Name="SettingsPage" Visibility="Collapsed">
-        <TextBlock Text="НАСТРОЙКИ / ЛОКАЛЬНО" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+        <TextBlock Text="НАСТРОЙКИ / ЛОКАЛЬНО" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Поведение приложения" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
@@ -376,7 +389,7 @@
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
          <StackPanel>
-          <TextBlock Text="ЖУРНАЛ / ДИАГНОСТИКА" Style="{StaticResource Eyebrow}" Foreground="#C5F36A"/>
+          <TextBlock Text="ЖУРНАЛ / ДИАГНОСТИКА" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
           <TextBlock Text="История действий" FontSize="29" FontWeight="Bold" Margin="0,7,0,0"/>
          </StackPanel>
          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
