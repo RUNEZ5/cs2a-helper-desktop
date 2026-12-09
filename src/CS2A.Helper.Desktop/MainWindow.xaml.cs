@@ -268,6 +268,22 @@ public partial class MainWindow : Window
         indicator.BeginAnimation(UIElement.OpacityProperty, pulse);
     }
 
+    private void MenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.ContextMenu is not null)
+        {
+            button.ContextMenu.PlacementTarget = button;
+            button.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            button.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void MenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item && item.Tag is string page && _pages.ContainsKey(page))
+            ShowPage(page);
+    }
+
     private void Navigate_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string key }) ShowPage(key);
