@@ -295,7 +295,7 @@
                <TextBlock Text="{Binding DepositCondition}" FontSize="10" Foreground="#8997A6" Margin="0,4,0,0"/>
               </StackPanel>
               <TextBlock Grid.Column="2" Text="{Binding Price}" Foreground="#83A9D6" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-              <Button Grid.Column="2" Content="АВТО · ВЫКЛ" Grid.Column="3" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="10,7" Margin="0,0,7,0" Click="ToggleRaffleAuto_Click" Loaded="RaffleAutoButton_Loaded"/>
+              <Button Grid.Column="3" Content="АВТО · ВЫКЛ" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="10,7" Margin="0,0,7,0" Click="ToggleRaffleAuto_Click" Loaded="RaffleAutoButton_Loaded"/>
               <Button Grid.Column="4" Content="УЧАСТВОВАТЬ" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="13,7" Click="JoinRaffle_Click"/>
              </Grid>
             </Border>
