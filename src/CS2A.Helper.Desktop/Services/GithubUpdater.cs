@@ -28,7 +28,7 @@ public sealed class GithubUpdater
     }
     public async Task<string> DownloadAsync(string url, CancellationToken token = default)
     {
-        var path = Path.Combine(Path.GetTempPath(), "CS2A-Helper-Setup-" + Guid.NewGuid().ToString("N") + ".exe");
+        var path = Path.Combine(Path.GetTempPath(), "CS2A-Helper-Setup-" + Guid.NewGuid().ToString("N") + ".zip");
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         await using var input = await response.Content.ReadAsStreamAsync(token);
