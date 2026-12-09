@@ -491,6 +491,131 @@ public partial class MainWindow : Window
         FooterStatusText.Text = "Аккаунт отключён";
     }
 
+    private void RefreshAccountsList()
+    {
+        var accounts = CredentialStore.GetAccounts();
+        AccountsList.ItemsSource = accounts;
+        var active = CredentialStore.GetActiveAccount();
+        AccountsList.SelectedItem = accounts.FirstOrDefault(x => x.Id == active?.Id);
+        if (AccountsList.SelectedItem is null && accounts.Count > 0)
+            AccountsList.SelectedIndex = 0;
+    }
+
+    private void StopAccountBoundAutomation()
+    {
+        StopSpamLoop("Автоматизация остановлена перед сменой аккаунта");
+        _automation.StopFarm();
+        _automation.StopRaffles();
+        _settings.FarmAutoClaim = false;
+        _settings.RafflesAutoJoin = false;
+        _settings.AutoRaffleIds.Clear();
+        FarmAutoClaimCheck.IsChecked = false;
+        RafflesAutoCheck.IsChecked = false;
+        _settings.Save();
+        RefreshRaffleAutoButtons();
+    }
+
+    private void ResetBrowserForAccount()
+    {
+        _browserReady = false;
+        _browserNavigation?.TrySetCanceled();
+        _browserNavigation = null;
+        if (_siteBrowser is null) return;
+
+        try
+        {
+            if (_siteBrowser.CoreWebView2 is not null)
+                _siteBrowser.CoreWebView2.WebMessageReceived -= Browser_WebMessageReceived;
+            SiteBrowserHost.Children.Remove(_siteBrowser);
+            _siteBrowser.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger.Write("account", $"Не удалось закрыть браузерный профиль: {ex.Message}", "warning");
+        }
+        finally
+        {
+            _siteBrowser = null;
+        }
+    }
+
+    private async void AccountAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (!MultiAccountEnabled && CredentialStore.GetAccounts().Count > 0)
+        {
+            MessageBox.Show(this, "Добавление нескольких аккаунтов доступно на подходящем тарифе. Проверь статус подписки.", "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        StopAccountBoundAutomation();
+        var profile = CredentialStore.CreateAccount();
+        ResetBrowserForAccount();
+        RefreshAccountsList();
+        SetAccountStatus("Новый профиль", $"Выполнен переход на профиль {profile.DisplayName}. Войди в нужный аккаунт CS2A.");
+        _logger.Write("account", $"Создан профиль {profile.DisplayName}", "ok");
+        ShowPage("Spam");
+        await EnsureBrowserAsync();
+    }
+
+    private async void AccountSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        if (AccountsList.SelectedItem is not AccountProfile selected)
+        {
+            MessageBox.Show(this, "Сначала выбери профиль CS2A.", "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var current = CredentialStore.GetActiveAccount();
+        if (current?.Id == selected.Id) return;
+
+        StopAccountBoundAutomation();
+        if (!CredentialStore.SetActive(selected.Id))
+        {
+            MessageBox.Show(this, "Не удалось переключить профиль.", "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        ResetBrowserForAccount();
+        RefreshAccountsList();
+        var token = CredentialStore.Load();
+        SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
+            $"Активный профиль: {selected.DisplayName}. Автоматизации остановлены.");
+        _logger.Write("account", $"Активный профиль изменён: {selected.DisplayName}", "ok");
+        FooterStatusText.Text = $"Профиль: {selected.DisplayName}";
+        ShowPage("Spam");
+        await EnsureBrowserAsync();
+    }
+
+    private async void AccountRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (AccountsList.SelectedItem is not AccountProfile selected) return;
+        var active = CredentialStore.GetActiveAccount();
+        var removingActive = active?.Id == selected.Id;
+        if (MessageBox.Show(this, $"Удалить профиль «{selected.DisplayName}» и его локальный токен?", "Удаление аккаунта",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        if (removingActive)
+        {
+            StopAccountBoundAutomation();
+            ResetBrowserForAccount();
+        }
+        AccountStore.Remove(selected.Id);
+        RefreshAccountsList();
+        var next = CredentialStore.GetActiveAccount();
+        var token = CredentialStore.Load();
+        if (removingActive)
+        {
+            SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
+                next is null ? "Нет подключённых профилей." : $"Активный профиль: {next.DisplayName}.");
+        }
+        _logger.Write("account", $"Профиль {selected.DisplayName} удалён с устройства", "info");
+        if (removingActive && next is not null)
+        {
+            ShowPage("Spam");
+            await EnsureBrowserAsync();
+        }
+    }
+
     private async void PromoActivate_Click(object sender, RoutedEventArgs e)
     {
         var code = PromoCodeParser.Normalize(PromoCodeBox.Text);
