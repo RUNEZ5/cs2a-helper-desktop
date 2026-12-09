@@ -3,12 +3,12 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  StartupUri="MainWindow.xaml">
  <Application.Resources>
-  <Color x:Key="Ink">#0B0B0E</Color>
-  <Color x:Key="Panel">#17171B</Color>
-  <Color x:Key="Panel2">#222228</Color>
-  <Color x:Key="Line">#383840</Color>
+  <Color x:Key="Ink">#080D16</Color>
+  <Color x:Key="Panel">#111B29</Color>
+  <Color x:Key="Panel2">#19283A</Color>
+  <Color x:Key="Line">#2B4057</Color>
   <Color x:Key="Text">#F1F4F7</Color>
-  <Color x:Key="Muted">#92929B</Color>
+  <Color x:Key="Muted">#91A4B8</Color>
   <Color x:Key="Lime">#86B8E8</Color>
   <Color x:Key="Violet">#9C8CFF</Color>
   <SolidColorBrush x:Key="TextBrush" Color="{StaticResource Text}"/>
@@ -25,8 +25,8 @@
    <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style x:Key="PanelBorder" TargetType="Border">
-   <Setter Property="Background" Value="#17171B"/><Setter Property="BorderBrush" Value="#383840"/>
-   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="7"/>
+   <Setter Property="Background" Value="#111B29"/><Setter Property="BorderBrush" Value="#2B4057"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/>
    <Setter Property="Padding" Value="20"/>
   </Style>
   <Style x:Key="NavButton" TargetType="Button">
