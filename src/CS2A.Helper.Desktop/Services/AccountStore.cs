@@ -65,6 +65,17 @@ public static class AccountStore
                 ? state.Accounts.FirstOrDefault(x => string.Equals(x.Username, normalizedName, StringComparison.OrdinalIgnoreCase))
                 : state.Accounts.FirstOrDefault(x => x.Id == state.ActiveAccountId);
 
+            if (account is null && !string.IsNullOrWhiteSpace(state.ActiveAccountId))
+            {
+                var active = state.Accounts.FirstOrDefault(x => x.Id == state.ActiveAccountId);
+                if (active is not null && string.IsNullOrWhiteSpace(LoadTokenCore(active.Id)))
+                {
+                    account = active with { Username = string.IsNullOrWhiteSpace(normalizedName) ? active.Username : normalizedName };
+                    var activeIndex = state.Accounts.FindIndex(x => x.Id == active.Id);
+                    state.Accounts[activeIndex] = account;
+                }
+            }
+
             if (account is null)
             {
                 account = new AccountProfile(Guid.NewGuid().ToString("N"),
@@ -87,13 +98,26 @@ public static class AccountStore
         }
     }
 
+    public static AccountProfile CreateAccount()
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var account = new AccountProfile(Guid.NewGuid().ToString("N"),
+                $"Новый аккаунт {state.Accounts.Count + 1}", DateTimeOffset.UtcNow);
+            state.Accounts.Add(account);
+            state.ActiveAccountId = account.Id;
+            SaveState(state);
+            return account;
+        }
+    }
+
     public static bool SetActive(string accountId)
     {
         lock (Sync)
         {
             var state = ReadState();
-            if (!state.Accounts.Any(x => x.Id == accountId) || string.IsNullOrWhiteSpace(LoadTokenCore(accountId)))
-                return false;
+            if (!state.Accounts.Any(x => x.Id == accountId)) return false;
             state.ActiveAccountId = accountId;
             SaveState(state);
             return true;
