@@ -23,6 +23,7 @@ using CS2A.Helper.Desktop.Models;
 using CS2A.Helper.Desktop.Services;
 using CS2A.Helper.Desktop.Licensing;
 using Microsoft.Win32;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace CS2A.Helper.Desktop;
 
@@ -48,6 +49,9 @@ public partial class MainWindow : Window
     private bool _browserReady;
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private WebView2CompositionControl? _siteBrowser;
+    private WebView2CompositionControl SiteBrowser => _siteBrowser ?? throw new InvalidOperationException("Браузер ещё не создан.");
+    private string ChatTemplateSecretKey => "chat-template:" + (CredentialStore.GetActiveAccount()?.Id ?? "default");
 
     private readonly LicenseResult? _license;
     public bool MultiAccountEnabled => _license?.MultiAccountEnabled == true;
@@ -107,8 +111,13 @@ public partial class MainWindow : Window
         _clockTimer.Start();
 
         _logger.Write("desktop", "CS2A Helper Desktop · control desk запущен", "ok");
-        if (!string.IsNullOrWhiteSpace(CredentialStore.Load()))
-            SetAccountStatus("Аккаунт подключён", "JWT зашифрован и сохранён локально.");
+        var savedToken = CredentialStore.Load();
+        RefreshAccountsList();
+        if (!string.IsNullOrWhiteSpace(savedToken))
+        {
+            var active = CredentialStore.GetActiveAccount();
+            SetAccountStatus("Аккаунт подключён", $"Активный профиль: {active?.DisplayName ?? "CS2A"} · JWT зашифрован локально.");
+        }
 
         ShowPage("Dashboard");
         UpdateAutomationVisuals(_automation.Snapshot);
@@ -448,7 +457,9 @@ public partial class MainWindow : Window
         {
             CredentialStore.Save(token);
             JwtTokenBox.Clear();
-            SetAccountStatus("Аккаунт подключён", "Токен зашифрован Windows DPAPI для текущего пользователя.");
+            RefreshAccountsList();
+            var active = CredentialStore.GetActiveAccount();
+            SetAccountStatus("Аккаунт подключён", $"Активный профиль: {active?.DisplayName ?? "CS2A"} · токен зашифрован Windows DPAPI.");
             _logger.Write("account", "JWT сохранён локально с защитой DPAPI", "ok");
             FooterStatusText.Text = "Аккаунт подключён";
         }
@@ -468,7 +479,10 @@ public partial class MainWindow : Window
 
     private void Disconnect_Click(object sender, RoutedEventArgs e)
     {
+        StopAccountBoundAutomation();
+        ResetBrowserForAccount();
         CredentialStore.Clear();
+        RefreshAccountsList();
         TopStatusText.Text = "Ожидание авторизации";
         SidebarAccountText.Text = "Не авторизован";
         ConnectionStatusText.Text = "Сохранённый токен удалён с этого устройства.";
@@ -765,7 +779,19 @@ public partial class MainWindow : Window
         if (_browserReady) return;
         try
         {
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CS2A Helper", "WebView2");
+            if (_siteBrowser is null)
+            {
+                _siteBrowser = new WebView2CompositionControl
+                {
+                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
+                };
+                SiteBrowserHost.Children.Clear();
+                SiteBrowserHost.Children.Add(_siteBrowser);
+            }
+
+            var accountId = CredentialStore.GetActiveAccount()?.Id ?? "unlinked";
+            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CS2A Helper", "WebView2", accountId);
             Directory.CreateDirectory(profile);
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile);
             await SiteBrowser.EnsureCoreWebView2Async(environment);
@@ -789,7 +815,7 @@ public partial class MainWindow : Window
             var injection = await File.ReadAllTextAsync(injectionPath);
             await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
 
-            var template = LocalSecretStore.Load("chat-template");
+            var template = LocalSecretStore.Load(ChatTemplateSecretKey);
             if (!string.IsNullOrWhiteSpace(template))
                 await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
 
@@ -805,7 +831,7 @@ public partial class MainWindow : Window
             var loaded = await _browserNavigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
             if (!loaded) throw new InvalidOperationException("Сайт не завершил загрузку во встроенном браузере.");
             _browserReady = true;
-            var savedTemplate = LocalSecretStore.Load("chat-template");
+            var savedTemplate = LocalSecretStore.Load(ChatTemplateSecretKey);
             if (!string.IsNullOrWhiteSpace(savedTemplate))
                 await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(savedTemplate)});");
             SpamStateText.Text = "Браузер готов. Войди в аккаунт и открой чат.";
@@ -843,10 +869,12 @@ public partial class MainWindow : Window
                     var token = payload.RootElement.TryGetProperty("token", out var tokenValue) ? tokenValue.GetString() : "";
                     if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
                     {
-                        CredentialStore.Save(token);
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
+                        CredentialStore.Save(token, username);
+                        RefreshAccountsList();
+                        var active = CredentialStore.GetActiveAccount();
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
-                            ? "JWT найден во встроенном браузере и зашифрован локально."
+                            ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                             : $"Подключён аккаунт {username}. JWT зашифрован локально.");
                         _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
                     }
@@ -880,7 +908,7 @@ public partial class MainWindow : Window
             var encoded = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aExportTpl()");
             var template = JsonSerializer.Deserialize<string>(encoded) ?? "";
             if (string.IsNullOrWhiteSpace(template)) return;
-            LocalSecretStore.Save("chat-template", template);
+            LocalSecretStore.Save(ChatTemplateSecretKey, template);
             SpamTemplateBadge.Text = "ШАБЛОН ЗАПИСАН И ЗАШИФРОВАН";
             SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86B8E8"));
             SpamStateText.Text = "Формат отправки записан. Автоматизация готова.";
@@ -1026,8 +1054,8 @@ public partial class MainWindow : Window
         _spamCts = null;
         cts?.Cancel();
         cts?.Dispose();
-        if (SiteBrowser.CoreWebView2 is not null)
-            _ = SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
+        if (_siteBrowser?.CoreWebView2 is not null)
+            _ = _siteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
         SpamStateText.Text = reason;
         if (cts is not null) _logger.Write("spam", reason, "info");
         UpdateAutomationVisuals(_automation.Snapshot);
