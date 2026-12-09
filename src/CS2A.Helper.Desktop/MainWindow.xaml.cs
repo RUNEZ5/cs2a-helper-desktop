@@ -131,7 +131,7 @@ public partial class MainWindow : Window
         var template = LocalSecretStore.Load("chat-template");
         SpamTemplateBadge.Text = string.IsNullOrWhiteSpace(template) ? "ШАБЛОН НЕ ЗАПИСАН" : "ШАБЛОН СОХРАНЁН ЛОКАЛЬНО";
         SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
-            string.IsNullOrWhiteSpace(template) ? "#E3B76E" : "#C5F36A"));
+            string.IsNullOrWhiteSpace(template) ? "#E3B76E" : "#86B8E8"));
     }
 
     private void SavePreferences_Click(object sender, RoutedEventArgs e)
@@ -257,7 +257,7 @@ public partial class MainWindow : Window
     private void SetPulse(System.Windows.Shapes.Ellipse indicator, bool active)
     {
         indicator.BeginAnimation(UIElement.OpacityProperty, null);
-        indicator.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(active ? "#C5F36A" : "#788796"));
+        indicator.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(active ? "#86B8E8" : "#788796"));
         indicator.Opacity = 1;
         if (!active) return;
 
@@ -371,7 +371,7 @@ public partial class MainWindow : Window
         TopStatusText.Text = shortText;
         SidebarAccountText.Text = shortText;
         ConnectionStatusText.Text = detail;
-        AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C5F36A"));
+        AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86B8E8"));
     }
 
     private void Disconnect_Click(object sender, RoutedEventArgs e)
@@ -502,7 +502,7 @@ public partial class MainWindow : Window
         if (!int.TryParse(button.Tag?.ToString(), out var id)) return;
         var enabled = _settings.RafflesAutoJoin || _settings.AutoRaffleIds.Contains(id);
         button.Content = enabled ? "АВТО · ВКЛ" : "АВТО · ВЫКЛ";
-        button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(enabled ? "#C5F36A" : "#D8E0E9"));
+        button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(enabled ? "#86B8E8" : "#D8E0E9"));
     }
 
     private void RafflesRefresh_Click(object sender, RoutedEventArgs e)
@@ -790,7 +790,7 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(template)) return;
             LocalSecretStore.Save("chat-template", template);
             SpamTemplateBadge.Text = "ШАБЛОН ЗАПИСАН И ЗАШИФРОВАН";
-            SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C5F36A"));
+            SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86B8E8"));
             SpamStateText.Text = "Формат отправки записан. Автоматизация готова.";
             _logger.Write("spam", "Формат запроса чата сохранён локально", "ok");
         }
