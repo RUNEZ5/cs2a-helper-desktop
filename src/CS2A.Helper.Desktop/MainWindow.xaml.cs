@@ -26,6 +26,8 @@ namespace CS2A.Helper.Desktop;
 public partial class MainWindow : Window
 {
     private static readonly HttpClient RaffleImageClient = new();
+    private static readonly HttpClient RaffleImageClient = new();
+    private bool _updateCheckInProgress;
     private readonly LocalSettings _settings = LocalSettings.Load();
     private readonly AppLogger _logger = new();
     private readonly Cs2aApiClient _api = new();
@@ -154,6 +156,51 @@ public partial class MainWindow : Window
     {
         var wearStart = name.IndexOf(" (", StringComparison.Ordinal);
         return (wearStart >= 0 ? name[..wearStart] : name).Trim();
+    }
+
+    private async Task LoadRaffleImagesAsync()
+    {
+        try
+        {
+            var images = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var endpoint in new[]
+            {
+                "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json",
+                "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/keychains.json"
+            })
+            {
+                using var response = await RaffleImageClient.GetAsync(endpoint);
+                response.EnsureSuccessStatusCode();
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                if (document.RootElement.ValueKind != JsonValueKind.Array) continue;
+                foreach (var item in document.RootElement.EnumerateArray())
+                {
+                    if (!item.TryGetProperty("name", out var nameValue) || !item.TryGetProperty("image", out var imageValue)) continue;
+                    var name = nameValue.GetString();
+                    var image = imageValue.GetString();
+                    if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(image))
+                        images[NormalizeRaffleSkinName(name)] = image;
+                }
+            }
+            var items = Catalog.Lotteries.Select(lottery =>
+            {
+                images.TryGetValue(NormalizeRaffleSkinName(lottery.Name), out var image);
+                return lottery with { ImageUrl = image ?? "" };
+            }).ToArray();
+            await Dispatcher.InvokeAsync(() => RafflesItems.ItemsSource = items);
+            var loaded = items.Count(item => !string.IsNullOrWhiteSpace(item.ImageUrl));
+            _logger.Write("raffles", $"Загружены изображения предметов: {loaded}/{items.Length}", loaded == items.Length ? "ok" : "warning");
+        }
+        catch (Exception ex) { _logger.Write("raffles", $"Не удалось загрузить изображения скинов: {ex.Message}", "warning"); }
+    }
+
+    private static string NormalizeRaffleSkinName(string name)
+    {
+        var normalized = name.Trim();
+        if (normalized.StartsWith("★", StringComparison.Ordinal)) normalized = normalized[1..].TrimStart();
+        var wearStart = normalized.LastIndexOf(" (", StringComparison.Ordinal);
+        if (wearStart >= 0 && normalized.EndsWith(')')) normalized = normalized[..wearStart];
+        return string.Join(' ', normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     private void LoadPreferencesToControls()
@@ -1180,31 +1227,86 @@ public partial class MainWindow : Window
         _trayIcon = null;
     }
 
-    private async Task CheckForUpdatesAsync()
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e) =>
+        await CheckForUpdatesAsync(manual: true);
+
+    private async Task PlayIntroAnimationAsync()
     {
+        StartupOverlay.Visibility = Visibility.Visible;
+        StartupOverlay.Opacity = 1;
+        StartupText.Opacity = 0;
+        StartupText.RenderTransform = new TranslateTransform(0, 24);
+        StartupAccent.Opacity = 0;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        StartupText.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(850)) { EasingFunction = ease });
+        ((TranslateTransform)StartupText.RenderTransform).BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(24, 0, TimeSpan.FromMilliseconds(1050)) { EasingFunction = ease });
+        StartupAccent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(700)) { EasingFunction = ease });
+        StartupAccent.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(18, 76, TimeSpan.FromMilliseconds(900)) { EasingFunction = ease });
+        await Task.Delay(2050);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(620)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
+        fade.Completed += (_, _) => finished.TrySetResult();
+        StartupOverlay.BeginAnimation(UIElement.OpacityProperty, fade);
+        await finished.Task;
+        StartupOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private async Task CheckForUpdatesAsync(bool manual = false)
+    {
+        if (_updateCheckInProgress) return;
+        _updateCheckInProgress = true;
+        CheckUpdatesButton.IsEnabled = false;
+        var previousText = CheckUpdatesButton.Content;
+        CheckUpdatesButton.Content = "ПРОВЕРЯЮ...";
         try
         {
             var updater = new GithubUpdater();
             var latest = await updater.CheckAsync();
             var rawVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
             var current = new Version(rawVersion.Major, rawVersion.Minor, Math.Max(0, rawVersion.Build));
-            if (latest.Version is null || latest.Url is null || latest.Version <= current) return;
-            var answer = MessageBox.Show(this,
-                "Доступна новая версия CS2A Helper: " + latest.Version + ".\nТекущая версия: " + current + ".\n\nСкачать и установить обновление сейчас?",
-                "Доступно обновление", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (latest.Version is null)
+            {
+                if (manual) MessageBox.Show(this, "Не удалось определить версию последнего релиза.", "Проверка обновлений", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (latest.Version <= current)
+            {
+                _logger.Write("updater", $"Установлена актуальная версия {current}", "ok");
+                if (manual) MessageBox.Show(this, $"У вас установлена последняя версия CS2A Helper ({current}).", "Обновления не найдены", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(latest.Url))
+            {
+                _logger.Write("updater", $"Релиз {latest.Version} найден, но установщик отсутствует", "warning");
+                MessageBox.Show(this, $"Найдена версия {latest.Version}, но установщик ещё не опубликован. Попробуйте позже.", "Обновление пока недоступно", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var answer = MessageBox.Show(this, $"Доступна новая версия CS2A Helper: {latest.Version}.\nТекущая версия: {current}.\n\nСкачать и установить обновление сейчас?", "Доступно обновление", MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (answer != MessageBoxResult.Yes) return;
             FooterStatusText.Text = "Загрузка обновления...";
-            _logger.Write("updater", "Загрузка версии " + latest.Version, "info");
+            _logger.Write("updater", $"Загрузка версии {latest.Version}", "info");
             var installerPath = await updater.DownloadAsync(latest.Url);
             Process.Start(new ProcessStartInfo { FileName = installerPath, Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART", UseShellExecute = true, Verb = "runas" });
             await Task.Delay(700);
             System.Windows.Application.Current.Shutdown();
         }
-        catch (Exception ex) { _logger.Write("updater", "Проверка обновлений: " + ex.Message, "warning"); }
+        catch (Exception ex)
+        {
+            _logger.Write("updater", "Проверка обновлений: " + ex.Message, "warning");
+            if (manual) MessageBox.Show(this, $"Не удалось проверить обновления.\n{ex.Message}", "Ошибка обновления", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _updateCheckInProgress = false;
+            CheckUpdatesButton.Content = previousText;
+            CheckUpdatesButton.IsEnabled = true;
+        }
     }
+
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         StateChanged += Window_StateChanged;
+        await PlayIntroAnimationAsync();
         await CheckForUpdatesAsync();
         if (_settings.TelegramAutoMonitor && _settings.TelegramApiId > 0 &&
             !string.IsNullOrWhiteSpace(LocalSecretStore.Load("telegram-api-hash")) &&

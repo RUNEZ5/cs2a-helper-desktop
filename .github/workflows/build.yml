@@ -51,7 +51,7 @@ jobs:
       - name: Restore
         run: dotnet restore src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj
       - name: Publish application
-        run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:Version=0.3.${{ github.run_number }} -p:PublishSingleFile=false
+        run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:Version=0.4.${{ github.run_number }} -p:PublishSingleFile=false
       - name: Prepare installer files
         shell: pwsh
         run: |
@@ -60,7 +60,7 @@ jobs:
           Copy-Item WebView2Bootstrapper.exe installer-input/
       - name: Compile installer
         shell: pwsh
-        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=0.3.${{ github.run_number }}" "installer\CS2A-Helper.iss"'
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=0.4.${{ github.run_number }}" "installer\CS2A-Helper.iss"'
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,8 +72,8 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.${{ github.run_number }}
-          name: CS2A Helper Desktop v0.3.${{ github.run_number }}
+          tag_name: v0.4.${{ github.run_number }}
+          name: CS2A Helper Desktop v0.4.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: Output/CS2A-Helper-Setup.exe
