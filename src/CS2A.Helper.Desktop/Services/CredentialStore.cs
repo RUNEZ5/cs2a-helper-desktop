@@ -38,6 +38,7 @@ public static class CredentialStore
         catch { return null; }
     }
 
+    public static AccountProfile CreateAccount() => AccountStore.CreateAccount();
     public static IReadOnlyList<AccountProfile> GetAccounts() => AccountStore.GetAccounts();
     public static AccountProfile? GetActiveAccount() => AccountStore.GetActiveAccount();
     public static bool SetActive(string accountId) => AccountStore.SetActive(accountId);
