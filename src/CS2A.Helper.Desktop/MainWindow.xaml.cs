@@ -516,7 +516,6 @@ public partial class MainWindow : Window
         MultiAccountStatusText.Text = $"Активен профиль «{profile.Username}». Его cookies и JWT хранятся отдельно.";
         _logger.Write("account", $"Создан отдельный профиль: {profile.Username}", "ok");
         ShowPage("Spam");
-        _ = EnsureBrowserAsync();
     }
 
     private void AccountProfilesBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -886,11 +885,11 @@ public partial class MainWindow : Window
                   };
                 })();
                 """;
-            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
-            var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
-            if (!File.Exists(injectionPath))
-                throw new FileNotFoundException("Не найден модуль инъекции чата.", injectionPath);
-            var injection = await File.ReadAllTextAsync(injectionPath);
+                await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+                var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
+                if (!File.Exists(injectionPath))
+                    throw new FileNotFoundException("Не найден модуль инъекции чата.", injectionPath);
+                var injection = await File.ReadAllTextAsync(injectionPath);
                 await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
                 _browserInitializedProfiles.Add(profileId);
             }
