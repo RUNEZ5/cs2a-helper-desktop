@@ -36,7 +36,7 @@ jobs:
           Copy-Item WebView2Bootstrapper.exe installer-input/
       - name: Compile installer
         shell: pwsh
-        run: '& "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=0.3.${{ github.run_number }}" "installer\CS2A-Helper.iss"'
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=0.3.${{ github.run_number }}" "installer\CS2A-Helper.iss"'
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
