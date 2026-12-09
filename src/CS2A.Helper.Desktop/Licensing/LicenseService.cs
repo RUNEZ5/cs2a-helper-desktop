@@ -12,6 +12,8 @@ public sealed record LicenseResult(bool Valid, string Message = "", string Token
     public bool MultiAccountEnabled => Valid && !IsTrial && (DurationDays is null || DurationDays >= 365);
 }
 
+public sealed record AccountLinkResult(bool Linked, string Message = "", bool NetworkError = false, bool MultiAccountAllowed = false);
+
 public static class LicenseService
 {
     private const string BaseUrl = "https://cs2a-license-server.smirnov-pashaqw.workers.dev";
@@ -48,6 +50,98 @@ public static class LicenseService
             LocalSecretStore.Save("license-expires-at", result.ExpiresAt?.ToString() ?? "perpetual");
         }
         return result;
+    }
+
+    public static async Task<AccountLinkResult> LinkAccountAsync(string jwt, string? usernameOverride = null, CancellationToken cancellationToken = default)
+    {
+        var licenseToken = LocalSecretStore.Load("license-token");
+        if (string.IsNullOrWhiteSpace(licenseToken))
+            return new(false, "Сначала активируй лицензию.");
+
+        var identity = ReadAccountIdentity(jwt);
+        if (string.IsNullOrWhiteSpace(identity.UserId))
+            return new(false, "Не удалось определить ID аккаунта из JWT. Войди в CS2A заново и повтори подключение.");
+
+        var username = string.IsNullOrWhiteSpace(usernameOverride) ? identity.Username : usernameOverride.Trim();
+        var payload = new
+        {
+            licenseToken,
+            deviceId = DeviceId,
+            userId = identity.UserId,
+            username,
+            jwt
+        };
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(BaseUrl + "/api/account/link", payload, cancellationToken);
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+            if (response.IsSuccessStatusCode && ReadBool(json, "ok") && ReadBool(json, "linked"))
+                return new(true, "Аккаунт CS2A привязан к лицензии.", MultiAccountAllowed: ReadBool(json, "multiAccountAllowed"));
+
+            var error = json.TryGetProperty("error", out var err) ? err.GetString() : null;
+            var message = error switch
+            {
+                "user_banned" => "Этот аккаунт CS2A заблокирован администратором.",
+                "license_multi_account_not_allowed" => "Для этого ключа доступен только один аккаунт CS2A. Несколько аккаунтов открываются на годовом и бессрочном тарифе.",
+                "license_invalid" => "Лицензия недействительна, отозвана или привязана к другому устройству.",
+                "invalid_jwt" => "JWT CS2A недействителен или устарел. Войди в аккаунт заново.",
+                "invalid_device" => "Не удалось подтвердить это устройство.",
+                _ => "Сервер не привязал аккаунт: " + (error ?? "HTTP " + (int)response.StatusCode)
+            };
+            return new(false, message, NetworkError: (int)response.StatusCode >= 500 || (int)response.StatusCode == 429);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(false, "Истекло время ожидания привязки аккаунта.", NetworkError: true);
+        }
+        catch (HttpRequestException)
+        {
+            return new(false, "Нет соединения с сервером лицензий.", NetworkError: true);
+        }
+        catch (Exception ex)
+        {
+            return new(false, "Ошибка привязки аккаунта: " + ex.Message, NetworkError: true);
+        }
+    }
+
+    private static (string? UserId, string Username) ReadAccountIdentity(string jwt)
+    {
+        try
+        {
+            var parts = jwt.Split('.');
+            if (parts.Length < 2) return (null, "");
+            var encoded = parts[1].Replace('-', '+').Replace('_', '/');
+            encoded = encoded.PadRight(encoded.Length + ((4 - encoded.Length % 4) % 4), '=');
+            using var document = JsonDocument.Parse(Convert.FromBase64String(encoded));
+            var root = document.RootElement;
+            JsonElement? nested = null;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object) nested = user;
+                else if (root.TryGetProperty("profile", out var profile) && profile.ValueKind == JsonValueKind.Object) nested = profile;
+            }
+
+            static string? Claim(JsonElement source, string[] names)
+            {
+                if (source.ValueKind != JsonValueKind.Object) return null;
+                foreach (var name in names)
+                {
+                    if (!source.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) continue;
+                    var text = value.ToString().Trim();
+                    if (!string.IsNullOrWhiteSpace(text) && text != "0" && text != "false") return text;
+                }
+                return null;
+            }
+
+            var userId = Claim(root, ["id", "userId", "user_id", "sub"])
+                ?? (nested is JsonElement n ? Claim(n, ["id", "userId", "user_id", "sub"]) : null);
+            var username = Claim(root, ["username", "userName", "login", "nickname", "preferred_username", "displayName", "name"])
+                ?? (nested is JsonElement p ? Claim(p, ["username", "userName", "login", "nickname", "preferred_username", "displayName", "name"]) : null)
+                ?? "";
+            return (userId, username);
+        }
+        catch { return (null, ""); }
     }
 
     public static void SaveToken(string token) => LocalSecretStore.Save("license-token", token);
