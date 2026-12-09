@@ -846,7 +846,7 @@ public partial class MainWindow : Window
                 browser = new WebView2CompositionControl
                 {
                     DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
                 BrowserHost.Children.Add(browser);
@@ -973,8 +973,8 @@ public partial class MainWindow : Window
                     break;
                 case "profile":
                     var name = payload.RootElement.TryGetProperty("username", out var n) ? n.GetString() : "";
-                    var userId = payload.RootElement.TryGetProperty("userId", out var id) ? id.GetString() : "";
-                    CredentialStore.UpdateProfile(profileId, userId, name);
+                    var profileUserId = payload.RootElement.TryGetProperty("userId", out var id) ? id.GetString() : "";
+                    CredentialStore.UpdateProfile(profileId, profileUserId, name);
                     if (isActiveProfile) RefreshAccountProfiles();
                     if (!string.IsNullOrWhiteSpace(name)) _logger.Write("account", $"Профиль CS2A: {name}", "ok");
                     break;
