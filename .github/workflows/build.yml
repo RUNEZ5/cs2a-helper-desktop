@@ -1,4 +1,4 @@
-name: Build Windows desktop app
+name: Build Windows desktop installer
 
 on:
   push:
@@ -12,34 +12,44 @@ permissions:
 
 jobs:
   build:
-    name: Build WPF app (Windows x64)
+    name: Build Windows x64 installer
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Download WebView2 Evergreen Bootstrapper
+        shell: pwsh
+        run: Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "WebView2Bootstrapper.exe"
       - name: Restore
         run: dotnet restore src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj
-      - name: Build
-        run: dotnet build src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --no-restore -p:Version=0.2.${{ github.run_number }}
-      - name: Publish self-contained EXE
-        run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:Version=0.2.${{ github.run_number }} -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
-      - name: Upload build artifact
+      - name: Publish application
+        run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:Version=0.3.${{ github.run_number }} -p:PublishSingleFile=false
+      - name: Prepare installer files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path installer-input | Out-Null
+          Copy-Item publish/* installer-input/ -Recurse -Force
+          Copy-Item WebView2Bootstrapper.exe installer-input/
+      - name: Compile installer
+        shell: pwsh
+        run: '& "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=0.3.${{ github.run_number }}" "installer\CS2A-Helper.iss"'
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CS2A-Helper-Desktop-win-x64
-          path: publish/CS2A.Helper.Desktop.exe
+          name: CS2A-Helper-Desktop-Setup
+          path: Output/CS2A-Helper-Setup.exe
           if-no-files-found: error
           retention-days: 30
       - name: Publish GitHub Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.${{ github.run_number }}
-          name: CS2A Helper Desktop v0.2.${{ github.run_number }}
+          tag_name: v0.3.${{ github.run_number }}
+          name: CS2A Helper Desktop v0.3.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: publish/CS2A.Helper.Desktop.exe
+          files: Output/CS2A-Helper-Setup.exe
