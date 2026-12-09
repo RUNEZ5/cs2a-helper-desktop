@@ -26,9 +26,9 @@
     <Grid Margin="18,0,10,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Width="7" Height="7" CornerRadius="4" Background="#86B8E8" Margin="0,0,10,0"/><TextBlock Text="CS2A HELPER" FontSize="10" FontWeight="Bold" Foreground="#C8D9EB" VerticalAlignment="Center"/><TextBlock Text="  /  DESKTOP" FontSize="9" Foreground="#63778D" VerticalAlignment="Center"/></StackPanel>
      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-      <Button Content="—" Width="42" Height="30" FontSize="16" Foreground="#B8C7D6" Background="Transparent" BorderThickness="0" Click="WindowMinimize_Click" ToolTip="Свернуть"/>
-      <Button x:Name="WindowMaximizeButton" Content="□" Width="42" Height="30" FontSize="13" Foreground="#B8C7D6" Background="Transparent" BorderThickness="0" Click="WindowMaximize_Click" ToolTip="Развернуть"/>
-      <Button Content="×" Width="42" Height="30" FontSize="19" Foreground="#E8A6AA" Background="Transparent" BorderThickness="0" Click="WindowClose_Click" ToolTip="Закрыть"/>
+      <Button Content="—" Width="42" Height="30" FontSize="16" Style="{StaticResource WindowCaptionButton}" Click="WindowMinimize_Click" ToolTip="Свернуть"/>
+      <Button x:Name="WindowMaximizeButton" Content="□" Width="42" Height="30" FontSize="13" Style="{StaticResource WindowCaptionButton}" Click="WindowMaximize_Click" ToolTip="Развернуть"/>
+      <Button Content="×" Width="42" Height="30" FontSize="19" Style="{StaticResource WindowCloseButton}" Click="WindowClose_Click" ToolTip="Закрыть"/>
      </StackPanel>
     </Grid>
    </Border>
