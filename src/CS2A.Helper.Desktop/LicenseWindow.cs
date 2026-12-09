@@ -36,7 +36,7 @@ public sealed class LicenseWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
-        Background = Brushes.Transparent;
+        Background = System.Windows.Media.Brushes.Transparent;
         ShowInTaskbar = true;
 
         var frame = new Border
@@ -57,11 +57,11 @@ public sealed class LicenseWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         frame.Child = root;
 
-        var titlebar = new Grid { Margin = new Thickness(20, 0, 12, 0), Background = Brushes.Transparent };
+        var titlebar = new Grid { Margin = new Thickness(20, 0, 12, 0), Background = System.Windows.Media.Brushes.Transparent };
         titlebar.ColumnDefinitions.Add(new ColumnDefinition());
         titlebar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         titlebar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var brand = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         brand.Children.Add(new Border
         {
             Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
@@ -71,11 +71,11 @@ public sealed class LicenseWindow : Window
         brand.Children.Add(new TextBlock { Text = "CS2A HELPER", Foreground = Brush("#D8E7F6"), FontSize = 10, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
         brand.Children.Add(new TextBlock { Text = "  /  LICENSE CENTER", Foreground = Brush("#657A91"), FontSize = 9, VerticalAlignment = VerticalAlignment.Center });
         titlebar.Children.Add(brand);
-        var close = new Button
+        var close = new WpfButton
         {
             Content = "×", Width = 34, Height = 30, FontSize = 20,
-            Background = Brushes.Transparent, Foreground = Brush("#8799AC"),
-            BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+            Background = System.Windows.Media.Brushes.Transparent, Foreground = Brush("#8799AC"),
+            BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center
         };
         close.Click += (_, _) => Close();
@@ -98,13 +98,13 @@ public sealed class LicenseWindow : Window
 
     private void BuildCheckingView()
     {
-        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var mark = new Grid { Width = 76, Height = 76, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 24) };
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch };
+        var mark = new Grid { Width = 76, Height = 76, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 24) };
         mark.Children.Add(new Ellipse { Fill = Brush("#172B40"), Stroke = Brush("#345675"), StrokeThickness = 1.2 });
-        mark.Children.Add(new TextBlock { Text = "✓", FontSize = 35, FontWeight = FontWeights.Light, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        mark.Children.Add(new TextBlock { Text = "✓", FontSize = 35, FontWeight = FontWeights.Light, Foreground = AccentBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         panel.Children.Add(mark);
-        panel.Children.Add(new TextBlock { Text = "ПРОВЕРКА ПОДПИСКИ", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) });
-        panel.Children.Add(new TextBlock { Text = "Проверяем лицензию", FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = "ПРОВЕРКА ПОДПИСКИ", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(new TextBlock { Text = "Проверяем лицензию", FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.White, HorizontalAlignment = System.Windows.HorizontalAlignment.Center });
         panel.Children.Add(new TextBlock { Text = "Подключаемся к серверу CS2A и проверяем доступ.", FontSize = 12, Foreground = MutedBrush, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 10, 0, 24) });
         _progress.Height = 3;
         _progress.IsIndeterminate = true;
@@ -129,12 +129,12 @@ public sealed class LicenseWindow : Window
         var top = new Border
         {
             Height = 5, Width = 48, CornerRadius = new CornerRadius(3),
-            Background = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center,
+            Background = AccentBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 23)
         };
         panel.Children.Add(top);
-        panel.Children.Add(new TextBlock { Text = "ДОСТУП К CS2A HELPER", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 9) });
-        panel.Children.Add(new TextBlock { Text = "Активируй лицензию", FontSize = 27, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = "ДОСТУП К CS2A HELPER", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 9) });
+        panel.Children.Add(new TextBlock { Text = "Активируй лицензию", FontSize = 27, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.White, HorizontalAlignment = System.Windows.HorizontalAlignment.Center });
         panel.Children.Add(new TextBlock
         {
             Text = "Введи ключ подписки, чтобы открыть все возможности приложения.",
@@ -152,13 +152,13 @@ public sealed class LicenseWindow : Window
         keyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         keyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         keyGrid.Children.Add(new TextBlock { Text = "ЛИЦЕНЗИОННЫЙ КЛЮЧ", FontSize = 9, FontWeight = FontWeights.Bold, Foreground = Brush("#8299B0"), Margin = new Thickness(1, 0, 0, 5) });
-        _key.Background = Brushes.Transparent;
+        _key.Background = System.Windows.Media.Brushes.Transparent;
         _key.Foreground = Brush("#F2F7FC");
         _key.CaretBrush = AccentBrush;
         _key.BorderThickness = new Thickness(0);
         _key.Padding = new Thickness(0, 4, 0, 3);
         _key.FontSize = 15;
-        _key.FontFamily = new FontFamily("Consolas");
+        _key.FontFamily = new System.Windows.Media.FontFamily("Consolas");
         _key.MaxLength = 64;
         _key.ToolTip = "CS2A-XXXXX-XXXXX-XXXXX-XXXXX";
         Grid.SetRow(_key, 1);
@@ -174,7 +174,7 @@ public sealed class LicenseWindow : Window
         _activate.FontSize = 11;
         _activate.FontWeight = FontWeights.Bold;
         _activate.BorderThickness = new Thickness(0);
-        _activate.Cursor = Cursors.Hand;
+        _activate.Cursor = System.Windows.Input.Cursors.Hand;
         _activate.Click += Activate_Click;
         panel.Children.Add(_activate);
 
@@ -190,7 +190,7 @@ public sealed class LicenseWindow : Window
         {
             Text = "Нужна помощь?  t.me/runchikist?direct",
             Foreground = Brush("#8CBDEB"), FontSize = 10,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             Margin = new Thickness(0, 21, 0, 0)
         };
         panel.Children.Add(contact);
@@ -272,5 +272,5 @@ public sealed class LicenseWindow : Window
     }
 
     private static SolidColorBrush Brush(string color) => new(ColorFrom(color));
-    private static MediaColor ColorFrom(string color) => (MediaColor)ColorConverter.ConvertFromString(color);
+    private static MediaColor ColorFrom(string color) => (MediaColor)System.Windows.Media.ColorConverter.ConvertFromString(color);
 }
