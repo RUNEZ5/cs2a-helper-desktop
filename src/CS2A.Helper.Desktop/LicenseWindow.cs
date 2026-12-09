@@ -56,7 +56,7 @@ public sealed class LicenseWindow : Window
         if (result.NetworkError && LicenseService.HasOfflineGrace())
         {
             _status.Text = "Сервер временно недоступен. Используется ранее подтверждённая лицензия (офлайн-доступ до 72 часов).";
-            OpenMain(new(true, DurationDays: null));
+            OpenMain(LicenseService.GetCachedEntitlements());
             return;
         }
         if (!result.NetworkError) LicenseService.ClearToken();
