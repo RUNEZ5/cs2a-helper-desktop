@@ -22,6 +22,7 @@ using FontFamily = System.Windows.Media.FontFamily;
 using CS2A.Helper.Desktop.Models;
 using CS2A.Helper.Desktop.Services;
 using CS2A.Helper.Desktop.Licensing;
+using WebView2CompositionControl = Microsoft.Web.WebView2.Wpf.WebView2CompositionControl;
 using Microsoft.Win32;
 
 namespace CS2A.Helper.Desktop;
@@ -46,6 +47,11 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _spamCts;
     private int _spamRequestId;
     private bool _browserReady;
+    private readonly Dictionary<string, WebView2CompositionControl> _browserProfiles = new();
+    private readonly HashSet<string> _browserReadyProfiles = new();
+    private WebView2CompositionControl? _activeBrowser;
+    private WebView2CompositionControl SiteBrowser => _activeBrowser ?? throw new InvalidOperationException("Встроенный браузер ещё не создан.");
+    private bool _updatingProfiles;
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
 
@@ -91,6 +97,8 @@ public partial class MainWindow : Window
         LoadPreferencesToControls();
         LoadProtectedFields();
         SubscriptionInfoText.Text = DescribeSubscription(_license);
+        MultiAccountPanel.Visibility = MultiAccountEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (MultiAccountEnabled) RefreshAccountProfiles();
         _logger.EntryAdded += Logger_EntryAdded;
         _automation.StateChanged += Automation_StateChanged;
         _telegram.StatusChanged += Telegram_StatusChanged;
@@ -200,7 +208,7 @@ public partial class MainWindow : Window
         TelegramApiHashBox.Password = LocalSecretStore.Load("telegram-api-hash");
         TelegramScanDaysBox.Text = _settings.TelegramScanDays.ToString();
         TelegramActivationIntervalBox.Text = _settings.PromoIntervalSeconds.ToString();
-        var template = LocalSecretStore.Load("chat-template");
+        var template = ProfileSecretStore.Load(CredentialStore.GetActiveProfile().Id, "chat-template");
         SpamTemplateBadge.Text = string.IsNullOrWhiteSpace(template) ? "ШАБЛОН НЕ ЗАПИСАН" : "ШАБЛОН СОХРАНЁН ЛОКАЛЬНО";
         SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
             string.IsNullOrWhiteSpace(template) ? "#E3B76E" : "#86B8E8"));
@@ -446,7 +454,7 @@ public partial class MainWindow : Window
 
         try
         {
-            CredentialStore.Save(token);
+            CredentialStore.Save(token, null, null);
             JwtTokenBox.Clear();
             SetAccountStatus("Аккаунт подключён", "Токен зашифрован Windows DPAPI для текущего пользователя.");
             _logger.Write("account", "JWT сохранён локально с защитой DPAPI", "ok");
@@ -762,17 +770,41 @@ public partial class MainWindow : Window
 
     private async Task EnsureBrowserAsync()
     {
-        if (_browserReady) return;
         try
         {
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CS2A Helper", "WebView2", CredentialStore.GetActiveProfile().Id);
-            Directory.CreateDirectory(profile);
-            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile);
-            await SiteBrowser.EnsureCoreWebView2Async(environment);
-            SiteBrowser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
-            SiteBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-            SiteBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            var accountProfile = CredentialStore.GetActiveProfile();
+            var profileId = accountProfile.Id;
+            if (!_browserProfiles.TryGetValue(profileId, out var browser))
+            {
+                browser = new WebView2CompositionControl
+                {
+                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                BrowserHost.Children.Add(browser);
+                _browserProfiles[profileId] = browser;
+            }
+
+            foreach (var pair in _browserProfiles)
+                pair.Value.Visibility = pair.Key == profileId ? Visibility.Visible : Visibility.Collapsed;
+            _activeBrowser = browser;
+
+            if (_browserReadyProfiles.Contains(profileId))
+            {
+                _browserReady = true;
+                return;
+            }
+            _browserReady = false;
+
+            var userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CS2A Helper", "WebView2", profileId);
+            Directory.CreateDirectory(userDataFolder);
+            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            await browser.EnsureCoreWebView2Async(environment);
+            browser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
+            browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
 
             const string bridge = """
                 (() => {
@@ -783,36 +815,35 @@ public partial class MainWindow : Window
                   };
                 })();
                 """;
-            await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
             var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
             if (!File.Exists(injectionPath))
                 throw new FileNotFoundException("Не найден модуль инъекции чата.", injectionPath);
             var injection = await File.ReadAllTextAsync(injectionPath);
-            await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
+            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
 
-            var template = LocalSecretStore.Load("chat-template");
+            var template = ProfileSecretStore.Load(profileId, "chat-template");
             if (!string.IsNullOrWhiteSpace(template))
-                await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
+                await browser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
 
             _browserNavigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? navigationHandler = null;
             navigationHandler = (_, args) =>
             {
-                SiteBrowser.CoreWebView2.NavigationCompleted -= navigationHandler;
+                browser.CoreWebView2.NavigationCompleted -= navigationHandler;
                 _browserNavigation?.TrySetResult(args.IsSuccess);
             };
-            SiteBrowser.CoreWebView2.NavigationCompleted += navigationHandler;
-            SiteBrowser.Source = new Uri("https://cs2a.run");
+            browser.CoreWebView2.NavigationCompleted += navigationHandler;
+            browser.Source = new Uri("https://cs2a.run");
             var loaded = await _browserNavigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
             if (!loaded) throw new InvalidOperationException("Сайт не завершил загрузку во встроенном браузере.");
+            _browserReadyProfiles.Add(profileId);
             _browserReady = true;
-            var savedTemplate = LocalSecretStore.Load("chat-template");
-            if (!string.IsNullOrWhiteSpace(savedTemplate))
-                await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(savedTemplate)});");
-            SpamStateText.Text = "Браузер готов. Войди в аккаунт и открой чат.";
+            SpamStateText.Text = $"Браузер профиля «{accountProfile.Username}» готов. Войди в аккаунт и открой чат.";
         }
         catch (Exception ex)
         {
+            _browserReady = false;
             SpamStateText.Text = $"WebView2 недоступен: {ex.Message}";
             _logger.Write("spam", $"WebView2: {ex.Message}", "bad");
         }
@@ -820,6 +851,12 @@ public partial class MainWindow : Window
 
     private async void Browser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
     {
+        var browserEntry = _browserProfiles.FirstOrDefault(x => ReferenceEquals(x.Value.CoreWebView2, sender));
+        if (browserEntry.Value is null) return;
+        var profileId = browserEntry.Key;
+        var browser = browserEntry.Value;
+        var isActiveProfile = profileId == CredentialStore.GetActiveProfile().Id;
+
         try
         {
             var raw = e.TryGetWebMessageAsString();
@@ -830,7 +867,7 @@ public partial class MainWindow : Window
             {
                 var id = root.TryGetProperty("reqId", out var idValue) ? idValue.GetInt32() : 0;
                 var json = root.TryGetProperty("json", out var jsonValue) ? jsonValue.GetString() ?? "{}" : "{}";
-                if (_spamPending.TryRemove(id, out var completion)) completion.TrySetResult(json);
+                if (isActiveProfile && _spamPending.TryRemove(id, out var completion)) completion.TrySetResult(json);
                 return;
             }
             if (kind != "emit") return;
@@ -846,27 +883,32 @@ public partial class MainWindow : Window
                     {
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
                         var userId = payload.RootElement.TryGetProperty("userId", out var userIdValue) ? userIdValue.GetString() : "";
-                        CredentialStore.Save(token, userId, username);
-                        SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
-                            ? "JWT найден во встроенном браузере и зашифрован локально."
-                            : $"Подключён аккаунт {username}. JWT зашифрован локально.");
-                        _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
+                        CredentialStore.Save(profileId, token, userId, username);
+                        if (isActiveProfile)
+                        {
+                            RefreshAccountProfiles();
+                            SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
+                                ? "JWT найден во встроенном браузере и зашифрован локально."
+                                : $"Подключён аккаунт {username}. JWT зашифрован локально.");
+                        }
+                        _logger.Write("account", $"Сайт CS2A передал токен профилю {profileId[..8]}", "ok");
                     }
                     break;
                 case "learned":
-                    await SaveLearnedTemplateAsync();
+                    await SaveLearnedTemplateAsync(profileId, browser);
                     break;
                 case "stop-signal":
-                    StopSpamLoop("Сайт сообщил об остановке чата");
+                    if (isActiveProfile) StopSpamLoop("Сайт сообщил об остановке чата");
                     break;
                 case "profile":
                     var name = payload.RootElement.TryGetProperty("username", out var n) ? n.GetString() : "";
                     var userId = payload.RootElement.TryGetProperty("userId", out var id) ? id.GetString() : "";
-                    CredentialStore.UpdateActiveProfile(userId, name);
+                    CredentialStore.UpdateProfile(profileId, userId, name);
+                    if (isActiveProfile) RefreshAccountProfiles();
                     if (!string.IsNullOrWhiteSpace(name)) _logger.Write("account", $"Профиль CS2A: {name}", "ok");
                     break;
                 case "warn":
-                    _logger.Write("spam", "Сайт вернул предупреждение при отправке сообщения", "warning");
+                    if (isActiveProfile) _logger.Write("spam", "Сайт вернул предупреждение при отправке сообщения", "warning");
                     break;
             }
         }
@@ -876,19 +918,22 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task SaveLearnedTemplateAsync()
+    private async Task SaveLearnedTemplateAsync(string profileId, WebView2CompositionControl browser)
     {
-        if (SiteBrowser.CoreWebView2 is null) return;
+        if (browser.CoreWebView2 is null) return;
         try
         {
-            var encoded = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aExportTpl()");
+            var encoded = await browser.CoreWebView2.ExecuteScriptAsync("window.__cs2aExportTpl()");
             var template = JsonSerializer.Deserialize<string>(encoded) ?? "";
             if (string.IsNullOrWhiteSpace(template)) return;
-            LocalSecretStore.Save("chat-template", template);
-            SpamTemplateBadge.Text = "ШАБЛОН ЗАПИСАН И ЗАШИФРОВАН";
-            SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86B8E8"));
-            SpamStateText.Text = "Формат отправки записан. Автоматизация готова.";
-            _logger.Write("spam", "Формат запроса чата сохранён локально", "ok");
+            ProfileSecretStore.Save(profileId, "chat-template", template);
+            if (profileId == CredentialStore.GetActiveProfile().Id)
+            {
+                SpamTemplateBadge.Text = "ШАБЛОН ЗАПИСАН И ЗАШИФРОВАН";
+                SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86B8E8"));
+                SpamStateText.Text = "Формат отправки записан. Автоматизация готова.";
+            }
+            _logger.Write("spam", $"Формат запроса чата сохранён для профиля {profileId[..8]}", "ok");
         }
         catch (Exception ex) { _logger.Write("spam", $"Не удалось сохранить шаблон: {ex.Message}", "bad"); }
     }
@@ -1030,8 +1075,8 @@ public partial class MainWindow : Window
         _spamCts = null;
         cts?.Cancel();
         cts?.Dispose();
-        if (SiteBrowser.CoreWebView2 is not null)
-            _ = SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
+        if (_activeBrowser?.CoreWebView2 is not null)
+            _ = _activeBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
         SpamStateText.Text = reason;
         if (cts is not null) _logger.Write("spam", reason, "info");
         UpdateAutomationVisuals(_automation.Snapshot);
