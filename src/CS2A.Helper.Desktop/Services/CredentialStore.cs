@@ -1,28 +1,25 @@
-using System.IO;
-using System.Security.Cryptography;
-using System.Text;
-
 namespace CS2A.Helper.Desktop.Services;
 
 public static class CredentialStore
 {
-    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CS2A Helper");
-    private static readonly string FilePath = Path.Combine(Folder, "session.dat");
-    public static void Save(string token)
-    {
-        if (string.IsNullOrWhiteSpace(token)) throw new ArgumentException("Токен пустой.", nameof(token));
-        var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser);
-        Directory.CreateDirectory(Folder);
-        File.WriteAllBytes(FilePath, encrypted);
-    }
-    public static string? Load()
-    {
-        try
-        {
-            if (!File.Exists(FilePath)) return null;
-            return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(FilePath), null, DataProtectionScope.CurrentUser));
-        }
-        catch { return null; }
-    }
-    public static void Clear() { try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { } }
+    public static void Save(string token) => AccountProfileStore.SaveActiveToken(token);
+
+    public static void Save(string token, string? userId, string? username) =>
+        AccountProfileStore.SaveActiveToken(token, userId, username);
+
+    public static string? Load() => AccountProfileStore.LoadActiveToken();
+
+    public static void Clear() => AccountProfileStore.ClearActiveToken();
+
+    public static IReadOnlyList<AccountProfile> GetProfiles() => AccountProfileStore.GetProfiles();
+
+    public static AccountProfile CreateProfile(string? username = null, string? userId = null) =>
+        AccountProfileStore.CreateProfile(username, userId);
+
+    public static bool SetActiveProfile(string profileId) => AccountProfileStore.SetActiveProfile(profileId);
+
+    public static AccountProfile GetActiveProfile() => AccountProfileStore.EnsureActiveProfile();
+
+    public static void UpdateActiveProfile(string? userId, string? username) =>
+        AccountProfileStore.UpdateActiveProfile(userId, username);
 }
