@@ -3,8 +3,12 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
  xmlns:ui="clr-namespace:CS2A.Helper.Desktop.UI"
+ xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
  Title="CS2A Helper" Icon="pack://application:,,,/Assets/cs2a.ico" Width="1460" Height="920" MinWidth="1180" MinHeight="760"
- WindowStartupLocation="CenterScreen" Background="#080B10" Loaded="Window_Loaded" Closing="Window_Closing">
+ WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize" Background="#080B10" Loaded="Window_Loaded" Closing="Window_Closing">
+ <shell:WindowChrome.WindowChrome>
+  <shell:WindowChrome CaptionHeight="38" ResizeBorderThickness="7" GlassFrameThickness="0" UseAeroCaptionButtons="False" CornerRadius="0"/>
+ </shell:WindowChrome.WindowChrome>
  <Window.Triggers>
   <EventTrigger RoutedEvent="Loaded">
    <BeginStoryboard><Storyboard AutoReverse="True" RepeatBehavior="Forever">
@@ -14,10 +18,21 @@
   </EventTrigger>
  </Window.Triggers>
  <Border BorderBrush="#293545" BorderThickness="1" Background="#080B10">
-  <Grid x:Name="MainRoot" Background="Transparent">
+  <Grid x:Name="MainRoot" Background="#080D16">
+   <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-   <ui:StarfieldBackground Grid.ColumnSpan="2" Opacity="0.88"/>
-   <Border x:Name="NavigationDrawer" Grid.Column="0" Width="0" Visibility="Visible" Background="#121215" BorderBrush="#34343B" BorderThickness="0,0,1,0" ClipToBounds="True">
+   <ui:StarfieldBackground Grid.ColumnSpan="2" Grid.RowSpan="2" Opacity="0.62"/>
+   <Border Grid.Row="0" Grid.ColumnSpan="2" Background="#080D16" BorderBrush="#26384B" BorderThickness="0,0,0,1" shell:WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+    <Grid Margin="18,0,10,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Width="7" Height="7" CornerRadius="4" Background="#86B8E8" Margin="0,0,10,0"/><TextBlock Text="CS2A HELPER" FontSize="10" FontWeight="Bold" Foreground="#C8D9EB" VerticalAlignment="Center"/><TextBlock Text="  /  DESKTOP" FontSize="9" Foreground="#63778D" VerticalAlignment="Center"/></StackPanel>
+     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+      <Button Content="—" Width="42" Height="30" FontSize="16" Foreground="#B8C7D6" Background="Transparent" BorderThickness="0" Click="WindowMinimize_Click" ToolTip="Свернуть"/>
+      <Button x:Name="WindowMaximizeButton" Content="□" Width="42" Height="30" FontSize="13" Foreground="#B8C7D6" Background="Transparent" BorderThickness="0" Click="WindowMaximize_Click" ToolTip="Развернуть"/>
+      <Button Content="×" Width="42" Height="30" FontSize="19" Foreground="#E8A6AA" Background="Transparent" BorderThickness="0" Click="WindowClose_Click" ToolTip="Закрыть"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+   <Border x:Name="NavigationDrawer" Grid.Row="1" Grid.Column="0" Width="0" Visibility="Visible" Background="#121215" BorderBrush="#34343B" BorderThickness="0,0,1,0" ClipToBounds="True">
     <Grid Margin="17,22,17,17">
      <Grid.RowDefinitions><RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <StackPanel>
@@ -57,7 +72,7 @@
      </StackPanel>
     </Grid>
    </Border>
-   <Grid Grid.Column="1">
+   <Grid Grid.Row="1" Grid.Column="1">
     <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="*"/><RowDefinition Height="27"/></Grid.RowDefinitions>
     <Border Grid.Row="0" Background="#0B1119" BorderBrush="#273442" BorderThickness="0,0,0,1">
      <Grid Margin="27,0,27,0">
@@ -142,10 +157,11 @@
         <Border Style="{StaticResource PanelBorder}" Margin="0,14,0,0" Padding="20">
          <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <DockPanel>
-           <TextBlock Text="ПОСЛЕДНИЕ СОБЫТИЯ" Style="{StaticResource Eyebrow}"/>
-           <Button DockPanel.Dock="Right" Content="ОТКРЫТЬ ЖУРНАЛ  ↗" Style="{StaticResource SecondaryButton}" Padding="10,6" Click="GoLogs_Click"/>
-          </DockPanel>
+          <Grid>
+           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+           <TextBlock Text="ПОСЛЕДНИЕ СОБЫТИЯ" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
+           <Button Grid.Column="1" Content="ОТКРЫТЬ ЖУРНАЛ  ↗" Style="{StaticResource SecondaryButton}" Padding="11,6" MinWidth="0" Width="Auto" HorizontalAlignment="Right" VerticalAlignment="Center" Click="GoLogs_Click"/>
+          </Grid>
           <StackPanel x:Name="DashboardActivity" Grid.Row="1" Margin="0,12,0,0">
            <TextBlock Text="Здесь появятся последние действия модулей." FontSize="11" Foreground="#8190A1"/>
           </StackPanel>
@@ -423,8 +439,9 @@
      </Grid>
     </Border>
    </Grid>
-   <Grid x:Name="StartupOverlay" Grid.ColumnSpan="2" Panel.ZIndex="100" Background="#B9080B10" Visibility="Visible">
+   <Grid x:Name="StartupOverlay" Grid.ColumnSpan="2" Panel.ZIndex="100" Background="#F0080D16" Visibility="Visible">
     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Width="760">
+     <Border Background="#142235" BorderBrush="#38536F" BorderThickness="1" CornerRadius="3" Padding="42,34" HorizontalAlignment="Center">
      <Border x:Name="StartupAccent" Height="3" Width="18" Background="#83A9D6" HorizontalAlignment="Center" CornerRadius="2" Opacity="0" Margin="0,0,0,24"/>
      <TextBlock Text="CS2A HELPER  /  DESKTOP" Foreground="#83A9D6" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,17"/>
      <TextBlock x:Name="StartupText" Text="Кролик Павриель хочет тебя цапнуть." Foreground="#F1F5FA" FontSize="36" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" Opacity="0"/>
