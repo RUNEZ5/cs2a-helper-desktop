@@ -16,9 +16,9 @@ namespace CS2A.Helper.Desktop;
 public sealed class LicenseWindow : Window
 {
     private static readonly MediaBrush BackgroundBrush = Brush("#080D16");
-    private static readonly Brush PanelBrush = Brush("#111C2A");
-    private static readonly Brush AccentBrush = Brush("#83B8EA");
-    private static readonly Brush MutedBrush = Brush("#91A2B5");
+    private static readonly MediaBrush PanelBrush = Brush("#111C2A");
+    private static readonly MediaBrush AccentBrush = Brush("#83B8EA");
+    private static readonly MediaBrush MutedBrush = Brush("#91A2B5");
     private readonly Grid _checkingView = new();
     private readonly Grid _activationView = new();
     private readonly WpfTextBox _key = new();
