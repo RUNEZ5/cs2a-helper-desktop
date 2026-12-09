@@ -57,7 +57,7 @@ public sealed class AutomationCoordinator : IDisposable
         }
         _logger.Write("farm", "Автоматизация включена · ежедневная проверка в 03:00 МСК", "ok");
         Publish();
-        _ = FarmLoopAsync(jwtProvider, sellProvider, cts.Token);
+        _ = FarmLoopAsync(jwtProvider, sellProvider, cts);
     }
 
     public void StopFarm()
@@ -87,12 +87,9 @@ public sealed class AutomationCoordinator : IDisposable
         }
         _logger.Write("raffles", $"Автоучастие включено · запущено {Catalog.Lotteries.Length} расписаний", "ok");
         Publish();
-        var index = 0;
-        foreach (var item in Catalog.Lotteries)
-        {
-            var stagger = TimeSpan.FromSeconds(index++ * 3);
-            _ = RaffleLoopAsync(item, jwtProvider, stagger, cts.Token);
-        }
+        var tasks = Catalog.Lotteries.Select((item, index) =>
+            RaffleLoopAsync(item, jwtProvider, TimeSpan.FromSeconds(index * 3), cts.Token)).ToArray();
+        _ = Task.WhenAll(tasks).ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
     }
 
     public void StopRaffles()
@@ -109,8 +106,9 @@ public sealed class AutomationCoordinator : IDisposable
         Publish();
     }
 
-    private async Task FarmLoopAsync(Func<string?> jwtProvider, Func<bool> sellProvider, CancellationToken token)
+    private async Task FarmLoopAsync(Func<string?> jwtProvider, Func<bool> sellProvider, CancellationTokenSource source)
     {
+        var token = source.Token;
         try
         {
             while (!token.IsCancellationRequested)
@@ -138,12 +136,13 @@ public sealed class AutomationCoordinator : IDisposable
         {
             lock (_sync)
             {
-                if (_farmCts is { IsCancellationRequested: true } || _farmCts is null)
+                if (ReferenceEquals(_farmCts, source))
                 {
                     _farmCts = null;
                     _farmNext = null;
                 }
             }
+            source.Dispose();
             Publish();
         }
     }
@@ -208,6 +207,5 @@ public sealed class AutomationCoordinator : IDisposable
     {
         StopFarm();
         StopRaffles();
-        _raffleQueue.Dispose();
     }
 }

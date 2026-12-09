@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _spamCts;
     private int _spamRequestId;
     private bool _browserReady;
+    private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
 
     public MainWindow()
@@ -493,6 +494,8 @@ public partial class MainWindow : Window
         _settings.TelegramAutoMonitor = true;
         _settings.Save();
         _telegram.SetMonitoring(true);
+        DashboardPromoState.Text = "Мониторинг активен";
+        SetPulse(DashboardPromoPulse, true);
         SetPulse(PromoTelegramPulse, true);
     }
 
@@ -501,6 +504,7 @@ public partial class MainWindow : Window
         _settings.TelegramAutoMonitor = false;
         _settings.Save();
         _telegram.SetMonitoring(false);
+        DashboardPromoState.Text = "Пауза";
         SetPulse(PromoTelegramPulse, false);
     }
 
@@ -514,6 +518,8 @@ public partial class MainWindow : Window
         _settings.TelegramAutoMonitor = false;
         _settings.Save();
         await _telegram.StopAsync();
+        DashboardPromoState.Text = "Отключён";
+        SetPulse(DashboardPromoPulse, false);
         SetPulse(PromoTelegramPulse, false);
     }
 
@@ -530,6 +536,11 @@ public partial class MainWindow : Window
             : TopStatusText.Text;
         if (message.Contains("ошиб", StringComparison.OrdinalIgnoreCase) || message.Contains("не удалось", StringComparison.OrdinalIgnoreCase))
             SetPulse(PromoTelegramPulse, false);
+        if (message.Contains("актив", StringComparison.OrdinalIgnoreCase) || message.Contains("подключён", StringComparison.OrdinalIgnoreCase))
+        {
+            DashboardPromoState.Text = "Telegram активен";
+            SetPulse(DashboardPromoPulse, true);
+        }
     }
 
     private void Telegram_CodeFound(string message)
@@ -575,8 +586,21 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(template))
                 await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
 
+            _browserNavigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? navigationHandler = null;
+            navigationHandler = (_, args) =>
+            {
+                SiteBrowser.CoreWebView2.NavigationCompleted -= navigationHandler;
+                _browserNavigation?.TrySetResult(args.IsSuccess);
+            };
+            SiteBrowser.CoreWebView2.NavigationCompleted += navigationHandler;
             SiteBrowser.Source = new Uri("https://cs2a.run");
+            var loaded = await _browserNavigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
+            if (!loaded) throw new InvalidOperationException("Сайт не завершил загрузку во встроенном браузере.");
             _browserReady = true;
+            var savedTemplate = LocalSecretStore.Load("chat-template");
+            if (!string.IsNullOrWhiteSpace(savedTemplate))
+                await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(savedTemplate)});");
             SpamStateText.Text = "Браузер готов. Войди в аккаунт и открой чат.";
         }
         catch (Exception ex)
