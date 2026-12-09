@@ -68,7 +68,9 @@ public sealed class TelegramMonitorService : IDisposable
                 LocalSecretStore.Save("telegram-database-key", _databaseKey);
             }
 
-            TDJson.td_json_client_execute(IntPtr.Zero, Utf8("{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}"));
+            var verbosityRequest = Utf8("{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}");
+            try { TDJson.td_json_client_execute(IntPtr.Zero, verbosityRequest); }
+            finally { Marshal.FreeHGlobal(verbosityRequest); }
             _client = TDJson.td_json_client_create();
             if (_client == IntPtr.Zero) throw new InvalidOperationException("TDLib не создала клиент.");
 
@@ -163,17 +165,18 @@ public sealed class TelegramMonitorService : IDisposable
     {
         _monitoring = false;
         IsReady = false;
+        var client = _client;
         _readerCts?.Cancel();
-
-        if (_client != IntPtr.Zero)
-        {
-            try { TDJson.td_json_client_destroy(_client); } catch { }
-            _client = IntPtr.Zero;
-        }
 
         if (_readerTask is not null)
         {
             try { await _readerTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+        }
+
+        _client = IntPtr.Zero;
+        if (client != IntPtr.Zero)
+        {
+            try { TDJson.td_json_client_destroy(client); } catch { }
         }
 
         _readerCts?.Dispose();
@@ -258,7 +261,8 @@ public sealed class TelegramMonitorService : IDisposable
             case "authorizationStateWaitTdlibParameters":
                 if (_parametersSent) return;
                 _parametersSent = true;
-                var parameters = new
+                Directory.CreateDirectory(Path.Combine(SessionFolder, "files"));
+                await SendAsync("setTdlibParameters", new
                 {
                     database_directory = SessionFolder,
                     files_directory = Path.Combine(SessionFolder, "files"),
@@ -273,9 +277,7 @@ public sealed class TelegramMonitorService : IDisposable
                     system_version = Environment.OSVersion.VersionString,
                     application_version = "0.2.0",
                     database_encryption_key = _databaseKey
-                };
-                Directory.CreateDirectory(Path.Combine(SessionFolder, "files"));
-                await SendAsync("setTdlibParameters", new { parameters }, token);
+                }, token);
                 break;
             case "authorizationStateWaitPhoneNumber":
                 await SendAsync("setAuthenticationPhoneNumber", new { phone_number = _phone }, token);
@@ -415,7 +417,9 @@ public sealed class TelegramMonitorService : IDisposable
         _pending[extra] = completion;
         try
         {
-            TDJson.td_json_client_send(client, Utf8(JsonSerializer.Serialize(payload)));
+            var requestPtr = Utf8(JsonSerializer.Serialize(payload));
+            try { TDJson.td_json_client_send(client, requestPtr); }
+            finally { Marshal.FreeHGlobal(requestPtr); }
             var response = await completion.Task.WaitAsync(TimeSpan.FromSeconds(60), token);
             using var doc = JsonDocument.Parse(response);
             return doc.RootElement.Clone();

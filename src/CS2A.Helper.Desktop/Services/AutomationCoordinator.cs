@@ -70,7 +70,6 @@ public sealed class AutomationCoordinator : IDisposable
             _farmNext = null;
         }
         cts?.Cancel();
-        cts?.Dispose();
         if (cts is not null) _logger.Write("farm", "Автоматизация остановлена", "info");
         Publish();
     }
@@ -106,7 +105,6 @@ public sealed class AutomationCoordinator : IDisposable
             _raffleNext.Clear();
         }
         cts?.Cancel();
-        cts?.Dispose();
         if (cts is not null) _logger.Write("raffles", "Автоучастие остановлено", "info");
         Publish();
     }
@@ -140,7 +138,11 @@ public sealed class AutomationCoordinator : IDisposable
         {
             lock (_sync)
             {
-                if (_farmCts?.Token == token) { _farmCts = null; _farmNext = null; }
+                if (_farmCts is { IsCancellationRequested: true } || _farmCts is null)
+                {
+                    _farmCts = null;
+                    _farmNext = null;
+                }
             }
             Publish();
         }

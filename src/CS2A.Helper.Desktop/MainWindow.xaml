@@ -260,6 +260,7 @@
          </Grid>
         </Border>
         <Border Style="{StaticResource PanelBorder}" Padding="10">
+         <StackPanel>
          <ItemsControl x:Name="RafflesItems">
           <ItemsControl.ItemTemplate>
            <DataTemplate>
@@ -278,6 +279,7 @@
           </ItemsControl.ItemTemplate>
          </ItemsControl>
          <TextBlock x:Name="RafflesStatusText" Text="Ручное участие доступно. Автоматический режим можно включить выше." Foreground="#8190A0" FontSize="11" Margin="10,12,10,8"/>
+         </StackPanel>
         </Border>
        </StackPanel>
 
