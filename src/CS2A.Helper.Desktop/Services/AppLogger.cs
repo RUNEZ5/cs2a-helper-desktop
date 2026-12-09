@@ -1,3 +1,4 @@
+using System.IO;
 namespace CS2A.Helper.Desktop.Services;
 
 public sealed record LogEntry(DateTimeOffset Timestamp, string Module, string Message, string Level);
