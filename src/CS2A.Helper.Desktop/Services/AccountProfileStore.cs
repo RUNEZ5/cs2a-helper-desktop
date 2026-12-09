@@ -128,6 +128,24 @@ public static class AccountProfileStore
         }
     }
 
+    public static void UpdateProfile(string profileId, string? userId, string? username)
+    {
+        lock (Sync)
+        {
+            EnsureStorage();
+            var profiles = ReadProfiles();
+            var index = profiles.FindIndex(x => x.Id == profileId);
+            if (index < 0) return;
+            var current = profiles[index];
+            profiles[index] = current with
+            {
+                UserId = string.IsNullOrWhiteSpace(userId) ? current.UserId : userId.Trim(),
+                Username = string.IsNullOrWhiteSpace(username) ? current.Username : username.Trim()
+            };
+            WriteProfiles(profiles);
+        }
+    }
+
     public static void UpdateActiveProfile(string? userId, string? username)
     {
         lock (Sync)
