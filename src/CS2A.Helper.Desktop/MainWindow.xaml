@@ -91,7 +91,7 @@
        <TextBlock x:Name="PageSubheading" Text="Сводка и автоматизация" FontSize="11" Foreground="#8E9BAA" VerticalAlignment="Center"/>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-       <Button x:Name="CheckUpdatesButton" Content="ПРОВЕРИТЬ ОБНОВЛЕНИЯ" Style="{StaticResource SecondaryButton}" Padding="11,7" Margin="0,0,16,0" Click="CheckUpdates_Click" ToolTip="Проверить наличие новой версии"/>
+       <Button x:Name="CheckUpdatesButton" Content="ОБНОВИТЬ" Style="{StaticResource SecondaryButton}" Padding="11,7" Margin="0,0,16,0" Click="CheckUpdates_Click" ToolTip="Проверить и установить обновление CS2A Helper"/>
        <Ellipse x:Name="HeaderPulse" Width="7" Height="7" Fill="#83A9D6" Margin="0,0,8,0"/>
        <TextBlock x:Name="TopStatusText" Text="Ожидание авторизации" Foreground="#B6C2CE" FontSize="11" VerticalAlignment="Center" Margin="0,0,18,0"/>
        <TextBlock x:Name="ClockText" Text="--:--:--" FontSize="11" Foreground="#7C8998" FontFamily="Consolas" VerticalAlignment="Center"/>

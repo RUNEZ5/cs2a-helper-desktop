@@ -116,7 +116,7 @@ public partial class MainWindow : Window
         if (_settings.RafflesAutoJoin) _automation.StartRaffles(CredentialStore.Load);
         else if (_settings.AutoRaffleIds.Count > 0) _automation.StartRaffles(CredentialStore.Load, _settings.AutoRaffleIds);
         RafflesItems.Loaded += (_, _) => RefreshRaffleAutoButtons();
-        if (_settings.MinimizeToTray) InitializeTrayIcon();
+        InitializeTrayIcon();
     }
 
     private async Task LoadRaffleImagesAsync()
@@ -1179,12 +1179,7 @@ public partial class MainWindow : Window
 
     private void ApplyTraySetting()
     {
-        if (_settings.MinimizeToTray) InitializeTrayIcon();
-        else
-        {
-            _trayIcon?.Dispose();
-            _trayIcon = null;
-        }
+        InitializeTrayIcon();
     }
 
     private void InitializeTrayIcon()
@@ -1193,7 +1188,7 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Text = "CS2A Helper",
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule!.FileName!) ?? System.Drawing.SystemIcons.Application,
             Visible = true
         };
         var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -1286,35 +1281,36 @@ public partial class MainWindow : Window
             FooterStatusText.Text = "Загрузка обновления в фоне...";
             _logger.Write("updater", $"Загрузка пакета версии {latest.Version}", "info");
             var archivePath = await updater.DownloadAsync(latest.Url);
-            var updaterScript = Path.Combine(AppContext.BaseDirectory, "update-in-place.ps1");
             var executablePath = Environment.ProcessPath
                 ?? Process.GetCurrentProcess().MainModule?.FileName
                 ?? throw new InvalidOperationException("Не удалось определить путь к приложению.");
             var installDirectory = Path.GetDirectoryName(executablePath)
                 ?? throw new InvalidOperationException("Не удалось определить папку приложения.");
+            var updaterDirectory = Path.Combine(AppContext.BaseDirectory, "Updater");
+            var updaterExecutable = Path.Combine(updaterDirectory, "CS2A.Updater.exe");
+            if (!File.Exists(updaterExecutable))
+                throw new FileNotFoundException("Не найден встроенный модуль обновления.", updaterExecutable);
 
-            if (!File.Exists(updaterScript))
-                throw new FileNotFoundException("Не найден встроенный модуль установки обновления.", updaterScript);
+            var updaterCopy = Path.Combine(Path.GetTempPath(), "CS2A-Updater-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(updaterCopy);
+            foreach (var file in Directory.GetFiles(updaterDirectory, "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(updaterDirectory, file);
+                var destination = Path.Combine(updaterCopy, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination, true);
+            }
 
             var updaterProcess = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
+                FileName = Path.Combine(updaterCopy, "CS2A.Updater.exe"),
                 UseShellExecute = true,
                 Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden
+                WorkingDirectory = updaterCopy
             };
-            updaterProcess.ArgumentList.Add("-NoProfile");
-            updaterProcess.ArgumentList.Add("-ExecutionPolicy");
-            updaterProcess.ArgumentList.Add("Bypass");
-            updaterProcess.ArgumentList.Add("-File");
-            updaterProcess.ArgumentList.Add(updaterScript);
-            updaterProcess.ArgumentList.Add("-TargetPid");
             updaterProcess.ArgumentList.Add(Environment.ProcessId.ToString());
-            updaterProcess.ArgumentList.Add("-ArchivePath");
             updaterProcess.ArgumentList.Add(archivePath);
-            updaterProcess.ArgumentList.Add("-InstallDirectory");
             updaterProcess.ArgumentList.Add(installDirectory);
-            updaterProcess.ArgumentList.Add("-ExecutablePath");
             updaterProcess.ArgumentList.Add(executablePath);
 
             if (Process.Start(updaterProcess) is null)

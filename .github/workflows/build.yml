@@ -43,6 +43,8 @@ jobs:
         run: dotnet restore src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj
       - name: Publish application
         run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:Version=0.4.${{ github.run_number }} -p:PublishSingleFile=false
+      - name: Publish branded updater
+        run: dotnet publish src/CS2A.Updater/CS2A.Updater.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/Updater -p:PublishSingleFile=false
       - name: Prepare installer files
         shell: pwsh
         run: |
