@@ -338,7 +338,7 @@
             <TextBlock Text="CS2A.RU · ВСТРОЕННЫЙ БРАУЗЕР" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
             <Button DockPanel.Dock="Right" Content="ОБНОВИТЬ" Style="{StaticResource SecondaryButton}" Padding="9,5" Click="BrowserReload_Click"/>
            </DockPanel>
-           <wv2:WebView2 x:Name="SiteBrowser" Grid.Row="1" DefaultBackgroundColor="#0B1119"/>
+           <wv2:WebView2CompositionControl x:Name="SiteBrowser" Grid.Row="1" DefaultBackgroundColor="#0B1119"/>
           </Grid>
          </Border>
          <Border Grid.Column="1" Style="{StaticResource PanelBorder}" Margin="8,0,0,0">
@@ -367,6 +367,9 @@
         <TextBlock Text="Подключение CS2A" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
+          <TextBlock Text="ПОДПИСКА" Style="{StaticResource Eyebrow}"/>
+          <TextBlock x:Name="SubscriptionInfoText" Text="Проверяем подписку…" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,7,0,15"/>
+          <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
           <TextBlock Text="Токен хранится только на этом устройстве и шифруется Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBox x:Name="JwtTokenBox" Style="{StaticResource FieldBox}" MinHeight="43"/>

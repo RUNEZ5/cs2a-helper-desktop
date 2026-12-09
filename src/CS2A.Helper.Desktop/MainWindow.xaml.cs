@@ -21,6 +21,7 @@ using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
 using FontFamily = System.Windows.Media.FontFamily;
 using CS2A.Helper.Desktop.Models;
 using CS2A.Helper.Desktop.Services;
+using CS2A.Helper.Desktop.Licensing;
 using Microsoft.Win32;
 
 namespace CS2A.Helper.Desktop;
@@ -48,11 +49,12 @@ public partial class MainWindow : Window
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
 
-    public bool MultiAccountEnabled { get; }
+    private readonly LicenseResult? _license;
+    public bool MultiAccountEnabled => _license?.MultiAccountEnabled == true;
 
-    public MainWindow(bool multiAccountEnabled = false)
+    public MainWindow(LicenseResult? license = null)
     {
-        MultiAccountEnabled = multiAccountEnabled;
+        _license = license;
         InitializeComponent();
 
         _promo = new PromoActivationService(_api, _logger);
@@ -88,6 +90,7 @@ public partial class MainWindow : Window
 
         LoadPreferencesToControls();
         LoadProtectedFields();
+        SubscriptionInfoText.Text = DescribeSubscription(_license);
         _logger.EntryAdded += Logger_EntryAdded;
         _automation.StateChanged += Automation_StateChanged;
         _telegram.StatusChanged += Telegram_StatusChanged;
@@ -159,6 +162,22 @@ public partial class MainWindow : Window
         var wearStart = normalized.LastIndexOf(" (", StringComparison.Ordinal);
         if (wearStart >= 0 && normalized.EndsWith(')')) normalized = normalized[..wearStart];
         return string.Join(' ', normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string DescribeSubscription(LicenseResult? license)
+    {
+        if (license is null || !license.Valid) return "Подписка не подтверждена";
+        if (license.IsTrial)
+        {
+            var days = license.DurationDays ?? 2;
+            return days == 2 ? "Тестовый период на 2 дня" : $"Тестовый период на {days} дней";
+        }
+        if (license.ExpiresAt is null && license.DurationDays is null) return "Бессрочно";
+        var expiry = license.ExpiresAt is long timestamp
+            ? DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalTime().ToString("dd.MM.yyyy")
+            : "дата окончания неизвестна";
+        if (license.DurationDays >= 365) return $"Премиум · до {expiry}";
+        return $"Подписка до {expiry}";
     }
 
     private void LoadPreferencesToControls()
