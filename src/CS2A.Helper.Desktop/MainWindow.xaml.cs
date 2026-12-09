@@ -953,8 +953,15 @@ public partial class MainWindow : Window
                 .Any(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _));
             if (containsProfileFolders) return;
 
-            if (!Directory.EnumerateFileSystemEntries(legacyFolder).Any()) return;
-            Directory.Move(legacyFolder, targetFolder);
+            var legacyEntries = Directory.EnumerateFileSystemEntries(legacyFolder).ToArray();
+            if (legacyEntries.Length == 0) return;
+            Directory.CreateDirectory(targetFolder);
+            foreach (var entry in legacyEntries)
+            {
+                var destination = Path.Combine(targetFolder, Path.GetFileName(entry));
+                if (Directory.Exists(entry)) Directory.Move(entry, destination);
+                else File.Move(entry, destination);
+            }
             _logger.Write("account", "Старая браузерная сессия перенесена в основной профиль", "ok");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
