@@ -1,11 +1,15 @@
-using System.IO;
-using CS2A.Helper.Desktop.Models;
-using CS2A.Helper.Desktop.Services;
-using Microsoft.Win32;
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using CS2A.Helper.Desktop.Models;
+using CS2A.Helper.Desktop.Services;
+using Microsoft.Win32;
 
 namespace CS2A.Helper.Desktop;
 
@@ -14,39 +18,79 @@ public partial class MainWindow : Window
     private readonly LocalSettings _settings = LocalSettings.Load();
     private readonly AppLogger _logger = new();
     private readonly Cs2aApiClient _api = new();
-    private PromoActivationService _promo = null!;
-    private FarmService _farmService = null!;
-    private RaffleService _raffleService = null!;
+    private readonly PromoActivationService _promo;
+    private readonly FarmService _farmService;
+    private readonly RaffleService _raffleService;
+    private readonly AutomationCoordinator _automation;
+    private readonly TelegramMonitorService _telegram;
     private readonly Dictionary<string, (StackPanel Page, string Title, string Subtitle)> _pages;
+    private readonly Dictionary<string, Button> _navigation;
+    private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _spamPending = new();
+    private CancellationTokenSource? _spamCts;
+    private int _spamRequestId;
+    private bool _browserReady;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
 
     public MainWindow()
     {
         InitializeComponent();
+
         _promo = new PromoActivationService(_api, _logger);
         _farmService = new FarmService(_api, _logger);
         _raffleService = new RaffleService(_api, _logger);
+        _automation = new AutomationCoordinator(_farmService, _raffleService, _logger);
+        _telegram = new TelegramMonitorService(_promo, _logger);
+
         _pages = new()
         {
-            ["Dashboard"] = (DashboardPage, "Обзор", "Всё управление CS2A Helper — в одном окне"),
-            ["Promo"] = (PromoPage, "Промокоды", "Ручная активация и мониторинг кодов"),
-            ["Farm"] = (FarmPage, "Ферма", "Ежедневное яйцо и управление предметами"),
-            ["Raffles"] = (RafflesPage, "Розыгрыши", "Каталог и автоматическое участие по расписанию"),
-            ["Spam"] = (SpamPage, "Чат", "Настройка отправки сообщений"),
-            ["Account"] = (AccountPage, "Аккаунт", "Локальное подключение к CS2A"),
-            ["Settings"] = (SettingsPage, "Настройки", "Параметры приложения и безопасность данных"),
-            ["Logs"] = (LogsPage, "Журнал событий", "Локальная диагностика модулей")
+            ["Dashboard"] = (DashboardPage, "Обзор", "Сводка и состояние процессов"),
+            ["Promo"] = (PromoPage, "Промокоды", "Ручная активация и Telegram-мониторинг"),
+            ["Farm"] = (FarmPage, "Ферма", "Ежедневный цикл получения яйца"),
+            ["Raffles"] = (RafflesPage, "Розыгрыши", "Каталог и независимые расписания"),
+            ["Spam"] = (SpamPage, "Чат", "Встроенный браузер и автоматизация"),
+            ["Account"] = (AccountPage, "Аккаунт", "Локальная сессия CS2A"),
+            ["Settings"] = (SettingsPage, "Настройки", "Локальные параметры и запуск"),
+            ["Logs"] = (LogsPage, "Журнал событий", "Диагностика фоновых модулей")
         };
-        MirrorBox.ItemsSource = Catalog.Mirrors;
-        MirrorBox.SelectedIndex = 0;
-        RafflesItems.ItemsSource = Catalog.Lotteries;
-        LoadPreferencesToControls();
-        _logger.EntryAdded += Logger_EntryAdded;
-        _logger.Write("desktop", "Приложение CS2A Helper Desktop запущено", "ok");
-        if (!string.IsNullOrWhiteSpace(CredentialStore.Load()))
+        _navigation = new()
         {
-            TopStatusText.Text = "Токен сохранён локально";
-            ConnectionStatusText.Text = "Защищённый токен найден на этом устройстве.";
-        }
+            ["Dashboard"] = NavDashboard, ["Promo"] = NavPromo, ["Farm"] = NavFarm,
+            ["Raffles"] = NavRaffles, ["Spam"] = NavSpam, ["Account"] = NavAccount,
+            ["Settings"] = NavSettings, ["Logs"] = NavLogs
+        };
+
+        MirrorBox.ItemsSource = Catalog.Mirrors;
+        MirrorBox.SelectedItem = _settings.TelegramMirror;
+        if (MirrorBox.SelectedIndex < 0) MirrorBox.SelectedIndex = 0;
+        RafflesItems.ItemsSource = Catalog.Lotteries;
+
+        LoadPreferencesToControls();
+        LoadProtectedFields();
+        _logger.EntryAdded += Logger_EntryAdded;
+        _automation.StateChanged += Automation_StateChanged;
+        _telegram.StatusChanged += Telegram_StatusChanged;
+        _telegram.CodeFound += Telegram_CodeFound;
+
+        FarmAutoClaimCheck.Checked += FarmAutoClaim_Changed;
+        FarmAutoClaimCheck.Unchecked += FarmAutoClaim_Changed;
+        FarmAutoSellCheck.Checked += FarmAutoSell_Changed;
+        FarmAutoSellCheck.Unchecked += FarmAutoSell_Changed;
+        RafflesAutoCheck.Checked += RafflesAuto_Changed;
+        RafflesAutoCheck.Unchecked += RafflesAuto_Changed;
+
+        _clockTimer.Tick += (_, _) => ClockText.Text = DateTime.Now.ToString("HH:mm:ss");
+        _clockTimer.Start();
+
+        _logger.Write("desktop", "CS2A Helper Desktop · control desk запущен", "ok");
+        if (!string.IsNullOrWhiteSpace(CredentialStore.Load()))
+            SetAccountStatus("Аккаунт подключён", "JWT зашифрован и сохранён локально.");
+
+        ShowPage("Dashboard");
+        UpdateAutomationVisuals(_automation.Snapshot);
+        if (_settings.FarmAutoClaim) _automation.StartFarm(CredentialStore.Load, () => _settings.FarmAutoSell);
+        if (_settings.RafflesAutoJoin) _automation.StartRaffles(CredentialStore.Load);
+        if (_settings.MinimizeToTray) InitializeTrayIcon();
     }
 
     private void LoadPreferencesToControls()
@@ -58,6 +102,19 @@ public partial class MainWindow : Window
         MinimizeToTrayCheck.IsChecked = _settings.MinimizeToTray;
         NotificationsCheck.IsChecked = _settings.NotificationsEnabled;
         PromoIntervalSettingsBox.Text = _settings.PromoIntervalSeconds.ToString();
+        SpamIntervalSettingsBox.Text = _settings.SpamIntervalSeconds.ToString();
+        SpamIntervalBox.Text = _settings.SpamIntervalSeconds.ToString();
+    }
+
+    private void LoadProtectedFields()
+    {
+        TelegramApiIdBox.Text = _settings.TelegramApiId > 0 ? _settings.TelegramApiId.ToString() : "";
+        TelegramPhoneBox.Text = _settings.TelegramPhone;
+        TelegramApiHashBox.Text = LocalSecretStore.Load("telegram-api-hash");
+        var template = LocalSecretStore.Load("chat-template");
+        SpamTemplateBadge.Text = string.IsNullOrWhiteSpace(template) ? "ШАБЛОН НЕ ЗАПИСАН" : "ШАБЛОН СОХРАНЁН ЛОКАЛЬНО";
+        SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+            string.IsNullOrWhiteSpace(template) ? "#E3B76E" : "#C5F36A"));
     }
 
     private void SavePreferences_Click(object sender, RoutedEventArgs e)
@@ -68,26 +125,166 @@ public partial class MainWindow : Window
         _settings.StartWithWindows = StartWithWindowsCheck.IsChecked == true;
         _settings.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
         _settings.NotificationsEnabled = NotificationsCheck.IsChecked == true;
-        _settings.PromoIntervalSeconds = int.TryParse(PromoIntervalSettingsBox.Text, out var seconds) ? Math.Clamp(seconds, 1, 86400) : 1;
+        _settings.PromoIntervalSeconds = ParseBounded(PromoIntervalSettingsBox.Text, 1, 86400, 1);
+        _settings.SpamIntervalSeconds = ParseBounded(SpamIntervalSettingsBox.Text, 1, 86400, 5);
+        _settings.TelegramApiId = int.TryParse(TelegramApiIdBox.Text, out var apiId) ? Math.Max(0, apiId) : 0;
+        _settings.TelegramPhone = TelegramPhoneBox.Text.Trim();
+        _settings.TelegramMirror = MirrorBox.SelectedItem?.ToString() ?? Catalog.Mirrors[0];
         _settings.Save();
-        _logger.Write("settings", "Локальные настройки сохранены", "ok");
-        FooterStatusText.Text = "Настройки сохранены локально";
+
+        ApplyStartupSetting();
+        ApplyTraySetting();
+        ApplyAutomationSettings();
+
+        FooterStatusText.Text = "Настройки сохранены";
+        _logger.Write("settings", "Локальные настройки обновлены", "ok");
+    }
+
+    private static int ParseBounded(string value, int min, int max, int fallback) =>
+        int.TryParse(value, out var parsed) ? Math.Clamp(parsed, min, max) : fallback;
+
+    private void FarmAutoClaim_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _settings.FarmAutoClaim = FarmAutoClaimCheck.IsChecked == true;
+        _settings.FarmAutoSell = FarmAutoSellCheck.IsChecked == true;
+        _settings.Save();
+        if (_settings.FarmAutoClaim)
+            _automation.StartFarm(CredentialStore.Load, () => _settings.FarmAutoSell);
+        else
+            _automation.StopFarm();
+    }
+
+    private void FarmAutoSell_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _settings.FarmAutoSell = FarmAutoSellCheck.IsChecked == true;
+        _settings.Save();
+    }
+
+    private void RafflesAuto_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _settings.RafflesAutoJoin = RafflesAutoCheck.IsChecked == true;
+        _settings.Save();
+        if (_settings.RafflesAutoJoin)
+            _automation.StartRaffles(CredentialStore.Load);
+        else
+            _automation.StopRaffles();
+    }
+
+    private void ApplyAutomationSettings()
+    {
+        if (_settings.FarmAutoClaim) _automation.StartFarm(CredentialStore.Load, () => _settings.FarmAutoSell);
+        else _automation.StopFarm();
+        if (_settings.RafflesAutoJoin) _automation.StartRaffles(CredentialStore.Load);
+        else _automation.StopRaffles();
+    }
+
+    private void Automation_StateChanged(AutomationSnapshot snapshot)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => UpdateAutomationVisuals(snapshot));
+            return;
+        }
+        UpdateAutomationVisuals(snapshot);
+    }
+
+    private void UpdateAutomationVisuals(AutomationSnapshot snapshot)
+    {
+        FarmAutomationStateText.Text = snapshot.FarmActive ? "Автоматизация активна" : "Автоматизация выключена";
+        FarmNextRunText.Text = AutomationCoordinator.Describe(snapshot.FarmNextUtc);
+        RafflesAutomationStateText.Text = snapshot.RafflesActive
+            ? $"Работает · {snapshot.RaffleSchedules} расписаний"
+            : "Выключено";
+        RafflesNextRunText.Text = snapshot.RafflesActive
+            ? AutomationCoordinator.Describe(snapshot.RafflesNextUtc)
+            : "25 розыгрышей · расписание по периодам";
+
+        DashboardFarmState.Text = snapshot.FarmActive ? "Активна" : "Отключена";
+        DashboardRaffleState.Text = snapshot.RafflesActive ? "Активны" : "Отключены";
+        SetPulse(FarmPulse, snapshot.FarmActive);
+        SetPulse(RafflesPulse, snapshot.RafflesActive);
+        SetPulse(DashboardFarmPulse, snapshot.FarmActive);
+        SetPulse(DashboardRafflePulse, snapshot.RafflesActive);
+
+        var active = (snapshot.FarmActive ? 1 : 0) + (snapshot.RafflesActive ? 1 : 0) + (_telegram.IsMonitoring ? 1 : 0) + (_spamCts is { IsCancellationRequested: false } ? 1 : 0);
+        DashboardActiveCount.Text = active.ToString("00");
+        if (snapshot.FarmNextUtc is not null && (snapshot.RafflesNextUtc is null || snapshot.FarmNextUtc < snapshot.RafflesNextUtc))
+        {
+            DashboardNextTask.Text = "Ежедневное яйцо";
+            DashboardNextTime.Text = AutomationCoordinator.Describe(snapshot.FarmNextUtc);
+        }
+        else if (snapshot.RafflesNextUtc is not null)
+        {
+            DashboardNextTask.Text = "Автоучастие в розыгрыше";
+            DashboardNextTime.Text = AutomationCoordinator.Describe(snapshot.RafflesNextUtc);
+        }
+        else
+        {
+            DashboardNextTask.Text = "Нет запланированных запусков";
+            DashboardNextTime.Text = "Включи автоматизацию в нужном разделе.";
+        }
+    }
+
+    private void SetPulse(System.Windows.Shapes.Ellipse indicator, bool active)
+    {
+        indicator.BeginAnimation(UIElement.OpacityProperty, null);
+        indicator.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(active ? "#C5F36A" : "#788796"));
+        indicator.Opacity = 1;
+        if (!active) return;
+
+        var pulse = new DoubleAnimation(.25, 1, TimeSpan.FromSeconds(1.05))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        indicator.BeginAnimation(UIElement.OpacityProperty, pulse);
     }
 
     private void Navigate_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string key }) ShowPage(key);
     }
+
     private void ShowPage(string key)
     {
         if (!_pages.TryGetValue(key, out var selected)) return;
         foreach (var item in _pages.Values) item.Page.Visibility = Visibility.Collapsed;
+
         selected.Page.Visibility = Visibility.Visible;
+        selected.Page.Opacity = 0;
+        var slide = new TranslateTransform(0, 12);
+        selected.Page.RenderTransform = slide;
+        selected.Page.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(230))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(280))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+
         PageHeading.Text = selected.Title;
         PageSubheading.Text = selected.Subtitle;
-        FooterStatusText.Text = $"Раздел: {selected.Title}";
+        FooterStatusText.Text = $"Раздел / {selected.Title}";
+        foreach (var (name, button) in _navigation)
+        {
+            var isSelected = name == key;
+            button.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#1B2837" : "#00000000"));
+            button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#C5F36A" : "#A7B2C0"));
+        }
+        MainScroll.ScrollToTop();
+
+        if (key == "Spam") _ = EnsureBrowserAsync();
+        if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
+            TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
     }
+
     private void GoAccount_Click(object sender, RoutedEventArgs e) => ShowPage("Account");
+    private void GoLogs_Click(object sender, RoutedEventArgs e) => ShowPage("Logs");
 
     private void OpenSite_Click(object sender, RoutedEventArgs e)
     {
@@ -95,31 +292,50 @@ public partial class MainWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось открыть сайт", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
+    private void OpenBrowserLogin_Click(object sender, RoutedEventArgs e)
+    {
+        ShowPage("Spam");
+        _ = EnsureBrowserAsync();
+    }
+
     private void Connect_Click(object sender, RoutedEventArgs e)
     {
         var token = JwtTokenBox.Text.Trim();
-        if (token.Length < 30 || !token.StartsWith("eyJ", StringComparison.Ordinal))
+        if (!token.StartsWith("eyJ", StringComparison.Ordinal) || token.Length < 30)
         {
-            MessageBox.Show(this, "Введи JWT-токен из своей сессии CS2A.", "Подключение аккаунта", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Введи действующий JWT из сессии CS2A.", "Подключение аккаунта", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+
         try
         {
             CredentialStore.Save(token);
             JwtTokenBox.Clear();
-            TopStatusText.Text = "Токен сохранён локально";
-            ConnectionStatusText.Text = "Токен зашифрован Windows DPAPI для текущего пользователя.";
+            SetAccountStatus("Аккаунт подключён", "Токен зашифрован Windows DPAPI для текущего пользователя.");
             _logger.Write("account", "JWT сохранён локально с защитой DPAPI", "ok");
             FooterStatusText.Text = "Аккаунт подключён";
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не удалось сохранить токен", MessageBoxButton.OK, MessageBoxImage.Error); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Не удалось сохранить токен", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SetAccountStatus(string shortText, string detail)
+    {
+        TopStatusText.Text = shortText;
+        SidebarAccountText.Text = shortText;
+        ConnectionStatusText.Text = detail;
+        AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C5F36A"));
     }
 
     private void Disconnect_Click(object sender, RoutedEventArgs e)
     {
         CredentialStore.Clear();
-        TopStatusText.Text = "Аккаунт не подключён";
+        TopStatusText.Text = "Ожидание авторизации";
+        SidebarAccountText.Text = "Не авторизован";
         ConnectionStatusText.Text = "Сохранённый токен удалён с этого устройства.";
+        AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#788796"));
         _logger.Write("account", "Локальный JWT удалён", "info");
         FooterStatusText.Text = "Аккаунт отключён";
     }
@@ -129,18 +345,17 @@ public partial class MainWindow : Window
         var code = PromoCodeParser.Normalize(PromoCodeBox.Text);
         if (code is null)
         {
-            PromoResultText.Text = "Код не распознан. Проверь ввод.";
-            MessageBox.Show(this, "Допустимы буквы и цифры, от 3 до 40 символов.", "Промокоды", MessageBoxButton.OK, MessageBoxImage.Warning);
+            PromoResultText.Text = "Код не распознан. Допустимы буквы и цифры, от 3 до 40 символов.";
             return;
         }
         var jwt = CredentialStore.Load();
         if (string.IsNullOrWhiteSpace(jwt))
         {
-            PromoResultText.Text = "Сначала подключи аккаунт в разделе «Аккаунт».";
-            MessageBox.Show(this, "Сначала сохрани токен CS2A в разделе «Аккаунт».", "Нет авторизации", MessageBoxButton.OK, MessageBoxImage.Information);
+            PromoResultText.Text = "Сначала подключи аккаунт CS2A.";
             ShowPage("Account");
             return;
         }
+
         var mirror = MirrorBox.SelectedItem?.ToString() ?? Catalog.Mirrors[0];
         PromoActivateButton.IsEnabled = false;
         PromoResultText.Text = $"Отправка {code}…";
@@ -173,7 +388,7 @@ public partial class MainWindow : Window
         {
             var result = await _farmService.ClaimOpenDailyEggAsync(jwt, FarmAutoSellCheck.IsChecked == true);
             FarmStatusText.Text = result.Message;
-            FooterStatusText.Text = result.Success ? "Ферма: действие завершено" : "Ферма: проверь результат";
+            FooterStatusText.Text = result.Success ? "Ферма / действие завершено" : "Ферма / проверь результат";
         }
         catch (Exception ex)
         {
@@ -181,12 +396,13 @@ public partial class MainWindow : Window
             _logger.Write("farm", ex.Message, "bad");
         }
     }
+
     private void RafflesRefresh_Click(object sender, RoutedEventArgs e)
     {
         RafflesItems.ItemsSource = null;
         RafflesItems.ItemsSource = Catalog.Lotteries;
-        RafflesStatusText.Text = $"Показан локальный каталог: {Catalog.Lotteries.Length} розыгрышей. Автоматическое расписание ещё переносится.";
-        FooterStatusText.Text = $"Локальный каталог: {Catalog.Lotteries.Length} розыгрышей";
+        RafflesStatusText.Text = $"Каталог обновлён · {Catalog.Lotteries.Length} позиций.";
+        FooterStatusText.Text = $"Каталог / {Catalog.Lotteries.Length} розыгрышей";
     }
 
     private async void JoinRaffle_Click(object sender, RoutedEventArgs e)
@@ -199,7 +415,6 @@ public partial class MainWindow : Window
             ShowPage("Account");
             return;
         }
-
         var lottery = Catalog.Lotteries.FirstOrDefault(x => x.Id == id);
         if (lottery is null) return;
 
@@ -209,7 +424,7 @@ public partial class MainWindow : Window
         {
             var result = await _raffleService.JoinAsync(lottery, jwt);
             RafflesStatusText.Text = $"{lottery.Name}: {result.Message}";
-            FooterStatusText.Text = result.Success ? "Заявка на розыгрыш отправлена" : "Не удалось участвовать";
+            FooterStatusText.Text = result.Success ? "Заявка отправлена" : "Участие отклонено";
         }
         catch (Exception ex)
         {
@@ -218,58 +433,547 @@ public partial class MainWindow : Window
         }
         finally { button.IsEnabled = true; }
     }
-    private void TelegramNotice_Click(object sender, RoutedEventArgs e) =>
-        MessageBox.Show(this, "Telegram-мониторинг будет перенесён отдельным модулем. Сейчас приложение не создаёт Telegram-сессию и не запрашивает API ID/Hash.", "Telegram", MessageBoxButton.OK, MessageBoxImage.Information);
-    private void SpamTraining_Click(object sender, RoutedEventArgs e) =>
-        MessageBox.Show(this, "Браузерный модуль чата и обучение формата ещё переносятся.", "Чат", MessageBoxButton.OK, MessageBoxImage.Information);
-    private void SpamStart_Click(object sender, RoutedEventArgs e)
+
+    private async void TelegramConnect_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(SpamMessageBox.Text))
+        var apiId = int.TryParse(TelegramApiIdBox.Text.Trim(), out var parsed) ? parsed : 0;
+        var apiHash = TelegramApiHashBox.Text.Trim();
+        var phone = TelegramPhoneBox.Text.Trim();
+        if (apiId <= 0 || string.IsNullOrWhiteSpace(apiHash) || string.IsNullOrWhiteSpace(phone))
         {
-            MessageBox.Show(this, "Сначала введи текст сообщения.", "Чат", MessageBoxButton.OK, MessageBoxImage.Warning);
+            TelegramStatusText.Text = "Заполни API ID, API Hash и номер телефона.";
             return;
         }
-        SpamStateText.Text = "Не запущено · интеграция ещё в разработке";
-        MessageBox.Show(this, "Автоотправка пока не запускается: требуется перенос браузерного модуля сайта.", "Чат", MessageBoxButton.OK, MessageBoxImage.Information);
+
+        try
+        {
+            LocalSecretStore.Save("telegram-api-hash", apiHash);
+            LocalSecretStore.Save("telegram-phone", phone);
+            _settings.TelegramApiId = apiId;
+            _settings.TelegramPhone = phone;
+            _settings.TelegramMirror = MirrorBox.SelectedItem?.ToString() ?? Catalog.Mirrors[0];
+            _settings.Save();
+
+            TelegramStatusText.Text = "Запускаю TDLib и соединяюсь с Telegram…";
+            await _telegram.StartAsync(apiId, apiHash, phone, _settings.TelegramMirror,
+                _settings.PromoIntervalSeconds, _settings.TelegramScanDays, false);
+            SetPulse(PromoTelegramPulse, true);
+        }
+        catch (Exception ex)
+        {
+            TelegramStatusText.Text = $"Не удалось подключиться: {ex.Message}";
+            _logger.Write("promo", $"TDLib: {ex.Message}", "bad");
+        }
     }
-    private void SpamStop_Click(object sender, RoutedEventArgs e)
+
+    private async void TelegramSubmitCode_Click(object sender, RoutedEventArgs e)
     {
-        SpamStateText.Text = "Остановлено";
-        _logger.Write("spam", "Запрошена остановка отправки", "info");
-        FooterStatusText.Text = "Отправка остановлена";
+        try
+        {
+            await _telegram.SubmitCodeAsync(TelegramCodeBox.Text.Trim());
+            TelegramCodeBox.Clear();
+            TelegramStatusText.Text = "Код отправлен в Telegram.";
+        }
+        catch (Exception ex) { TelegramStatusText.Text = ex.Message; }
+    }
+
+    private async void TelegramSubmitPassword_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await _telegram.SubmitPasswordAsync(TelegramPasswordBox.Password);
+            TelegramPasswordBox.Clear();
+            TelegramStatusText.Text = "Пароль 2FA отправлен.";
+        }
+        catch (Exception ex) { TelegramStatusText.Text = ex.Message; }
+    }
+
+    private void TelegramMonitorStart_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.TelegramAutoMonitor = true;
+        _settings.Save();
+        _telegram.SetMonitoring(true);
+        SetPulse(PromoTelegramPulse, true);
+    }
+
+    private void TelegramMonitorPause_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.TelegramAutoMonitor = false;
+        _settings.Save();
+        _telegram.SetMonitoring(false);
+        SetPulse(PromoTelegramPulse, false);
+    }
+
+    private async void TelegramScan_Click(object sender, RoutedEventArgs e)
+    {
+        await _telegram.ScanHistoryAsync();
+    }
+
+    private async void TelegramStop_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.TelegramAutoMonitor = false;
+        _settings.Save();
+        await _telegram.StopAsync();
+        SetPulse(PromoTelegramPulse, false);
+    }
+
+    private void Telegram_StatusChanged(string message)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => Telegram_StatusChanged(message));
+            return;
+        }
+        TelegramStatusText.Text = message;
+        TopStatusText.Text = message.Contains("авторизован", StringComparison.OrdinalIgnoreCase)
+            ? "Telegram подключён"
+            : TopStatusText.Text;
+        if (message.Contains("ошиб", StringComparison.OrdinalIgnoreCase) || message.Contains("не удалось", StringComparison.OrdinalIgnoreCase))
+            SetPulse(PromoTelegramPulse, false);
+    }
+
+    private void Telegram_CodeFound(string message)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => Telegram_CodeFound(message));
+            return;
+        }
+        TelegramCodesText.Text = $"{DateTime.Now:HH:mm:ss}  ·  {message}";
+    }
+
+    private async Task EnsureBrowserAsync()
+    {
+        if (_browserReady) return;
+        try
+        {
+            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CS2A Helper", "WebView2");
+            Directory.CreateDirectory(profile);
+            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile);
+            await SiteBrowser.EnsureCoreWebView2Async(environment);
+            SiteBrowser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
+            SiteBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            SiteBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
+
+            const string bridge = """
+                (() => {
+                  if (window.AndroidBridge) return;
+                  window.AndroidBridge = {
+                    emit: (type, json) => window.chrome.webview.postMessage(JSON.stringify({kind:'emit', type:String(type), json:String(json || '{}')})),
+                    resolve: (reqId, json) => window.chrome.webview.postMessage(JSON.stringify({kind:'resolve', reqId:Number(reqId), json:String(json || '{}')}))
+                  };
+                })();
+                """;
+            await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+            var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
+            if (!File.Exists(injectionPath))
+                throw new FileNotFoundException("Не найден модуль инъекции чата.", injectionPath);
+            var injection = await File.ReadAllTextAsync(injectionPath);
+            await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
+
+            var template = LocalSecretStore.Load("chat-template");
+            if (!string.IsNullOrWhiteSpace(template))
+                await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
+
+            SiteBrowser.Source = new Uri("https://cs2a.run");
+            _browserReady = true;
+            SpamStateText.Text = "Браузер готов. Войди в аккаунт и открой чат.";
+        }
+        catch (Exception ex)
+        {
+            SpamStateText.Text = $"WebView2 недоступен: {ex.Message}";
+            _logger.Write("spam", $"WebView2: {ex.Message}", "bad");
+        }
+    }
+
+    private async void Browser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            var raw = e.TryGetWebMessageAsString();
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            var kind = root.TryGetProperty("kind", out var k) ? k.GetString() : "";
+            if (kind == "resolve")
+            {
+                var id = root.TryGetProperty("reqId", out var idValue) ? idValue.GetInt32() : 0;
+                var json = root.TryGetProperty("json", out var jsonValue) ? jsonValue.GetString() ?? "{}" : "{}";
+                if (_spamPending.TryRemove(id, out var completion)) completion.TrySetResult(json);
+                return;
+            }
+            if (kind != "emit") return;
+
+            var type = root.TryGetProperty("type", out var typeValue) ? typeValue.GetString() : "";
+            var data = root.TryGetProperty("json", out var dataValue) ? dataValue.GetString() ?? "{}" : "{}";
+            using var payload = JsonDocument.Parse(data);
+            switch (type)
+            {
+                case "jwt":
+                    var token = payload.RootElement.TryGetProperty("token", out var tokenValue) ? tokenValue.GetString() : "";
+                    if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
+                    {
+                        CredentialStore.Save(token);
+                        var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
+                        SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
+                            ? "JWT найден во встроенном браузере и зашифрован локально."
+                            : $"Подключён аккаунт {username}. JWT зашифрован локально.");
+                        _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
+                    }
+                    break;
+                case "learned":
+                    await SaveLearnedTemplateAsync();
+                    break;
+                case "stop-signal":
+                    StopSpamLoop("Сайт сообщил об остановке чата");
+                    break;
+                case "profile":
+                    var name = payload.RootElement.TryGetProperty("username", out var n) ? n.GetString() : "";
+                    if (!string.IsNullOrWhiteSpace(name)) _logger.Write("account", $"Профиль CS2A: {name}", "ok");
+                    break;
+                case "warn":
+                    _logger.Write("spam", "Сайт вернул предупреждение при отправке сообщения", "warning");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Write("spam", $"Ошибка обмена с браузером: {ex.Message}", "bad");
+        }
+    }
+
+    private async Task SaveLearnedTemplateAsync()
+    {
+        if (SiteBrowser.CoreWebView2 is null) return;
+        try
+        {
+            var encoded = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aExportTpl()");
+            var template = JsonSerializer.Deserialize<string>(encoded) ?? "";
+            if (string.IsNullOrWhiteSpace(template)) return;
+            LocalSecretStore.Save("chat-template", template);
+            SpamTemplateBadge.Text = "ШАБЛОН ЗАПИСАН И ЗАШИФРОВАН";
+            SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C5F36A"));
+            SpamStateText.Text = "Формат отправки записан. Автоматизация готова.";
+            _logger.Write("spam", "Формат запроса чата сохранён локально", "ok");
+        }
+        catch (Exception ex) { _logger.Write("spam", $"Не удалось сохранить шаблон: {ex.Message}", "bad"); }
+    }
+
+    private async void BrowserReload_Click(object sender, RoutedEventArgs e)
+    {
+        await EnsureBrowserAsync();
+        if (_browserReady) SiteBrowser.Reload();
+    }
+
+    private async void SpamTraining_Click(object sender, RoutedEventArgs e)
+    {
+        await EnsureBrowserAsync();
+        if (!_browserReady) return;
+        var template = LocalSecretStore.Load("chat-template");
+        if (!string.IsNullOrWhiteSpace(template))
+        {
+            var status = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aStatus()");
+            SpamStateText.Text = "Шаблон сохранён. Для обновления формата отправь вручную сообщение в чате.";
+            _logger.Write("spam", $"Состояние шаблона браузера: {status}", "info");
+        }
+        else
+        {
+            SpamStateText.Text = "Отправь одно обычное сообщение в чат сайта — формат будет записан автоматически.";
+            FooterStatusText.Text = "Ожидается ручной пример чата";
+        }
+    }
+
+    private async void SpamStart_Click(object sender, RoutedEventArgs e)
+    {
+        await EnsureBrowserAsync();
+        if (!_browserReady || SiteBrowser.CoreWebView2 is null) return;
+        var jwt = CredentialStore.Load();
+        if (string.IsNullOrWhiteSpace(jwt))
+        {
+            SpamStateText.Text = "Сначала войди на cs2a.run во встроенном браузере.";
+            return;
+        }
+        var template = LocalSecretStore.Load("chat-template");
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            SpamStateText.Text = "Сначала обучи формат: отправь одно сообщение вручную в чате.";
+            return;
+        }
+        var message = SpamMessageBox.Text.Trim();
+        if (message.Length < 1)
+        {
+            SpamStateText.Text = "Введи текст сообщения.";
+            return;
+        }
+
+        StopSpamLoop("Перезапуск цикла отправки");
+        _settings.SpamIntervalSeconds = ParseBounded(SpamIntervalBox.Text, 1, 86400, 5);
+        _settings.Save();
+
+        try
+        {
+            await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
+            await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(true, '');");
+            var cts = new CancellationTokenSource();
+            _spamCts = cts;
+            SetPulse(DashboardPromoPulse, true);
+            SpamStateText.Text = "Автоотправка активна · ожидание ответа";
+            _logger.Write("spam", "Автоматизация чата запущена", "ok");
+            _ = SpamLoopAsync(message, jwt, cts.Token);
+            UpdateAutomationVisuals(_automation.Snapshot);
+        }
+        catch (Exception ex)
+        {
+            SpamStateText.Text = $"Не удалось запустить: {ex.Message}";
+            _logger.Write("spam", ex.Message, "bad");
+        }
+    }
+
+    private async Task SpamLoopAsync(string message, string jwt, CancellationToken token)
+    {
+        var sent = 0;
+        var failures = 0;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var requestId = Interlocked.Increment(ref _spamRequestId);
+                var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _spamPending[requestId] = completion;
+                var script = $"window.__cs2aSend({JsonSerializer.Serialize(message)}, {JsonSerializer.Serialize(jwt)}, {requestId});";
+                await SiteBrowser.CoreWebView2.ExecuteScriptAsync(script);
+                var raw = await completion.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+                using var result = JsonDocument.Parse(raw);
+                var ok = result.RootElement.TryGetProperty("ok", out var okValue) && okValue.ValueKind == JsonValueKind.True;
+                if (ok)
+                {
+                    failures = 0;
+                    sent++;
+                    SpamStateText.Text = $"Работает · отправлено: {sent}";
+                    if (sent == 1 || sent % 10 == 0) _logger.Write("spam", $"Отправлено сообщений: {sent}", "ok");
+                }
+                else
+                {
+                    failures++;
+                    var error = result.RootElement.TryGetProperty("error", out var errorValue)
+                        ? errorValue.GetString() : "сервер отклонил запрос";
+                    SpamStateText.Text = $"Ошибка отправки ({failures}/5): {error}";
+                    _logger.Write("spam", SpamStateText.Text, "bad");
+                    if (failures >= 5)
+                    {
+                        StopSpamLoop("Остановлено после пяти ошибок подряд");
+                        return;
+                    }
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(_settings.SpamIntervalSeconds), token);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (TimeoutException)
+        {
+            _logger.Write("spam", "Нет ответа браузерного модуля за 30 секунд", "bad");
+            StopSpamLoop("Нет ответа браузера");
+        }
+        catch (Exception ex)
+        {
+            _logger.Write("spam", $"Цикл отправки остановлен: {ex.Message}", "bad");
+            StopSpamLoop($"Ошибка: {ex.Message}");
+        }
+        finally
+        {
+            foreach (var entry in _spamPending)
+                if (_spamPending.TryRemove(entry.Key, out var pending)) pending.TrySetCanceled();
+            if (_spamCts?.Token == token) _spamCts = null;
+        }
+    }
+
+    private void SpamStop_Click(object sender, RoutedEventArgs e) => StopSpamLoop("Остановлено пользователем");
+
+    private void StopSpamLoop(string reason)
+    {
+        var cts = _spamCts;
+        _spamCts = null;
+        cts?.Cancel();
+        cts?.Dispose();
+        if (SiteBrowser.CoreWebView2 is not null)
+            _ = SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
+        SpamStateText.Text = reason;
+        if (cts is not null) _logger.Write("spam", reason, "info");
+        UpdateAutomationVisuals(_automation.Snapshot);
     }
 
     private void ExportLogs_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Title = "Сохранить диагностические логи", Filter = "Текстовый файл (*.txt)|*.txt", FileName = $"cs2a-helper-logs-{DateTime.Now:yyyyMMdd-HHmmss}.txt" };
+        var dialog = new SaveFileDialog
+        {
+            Title = "Сохранить диагностические логи",
+            Filter = "Текстовый файл (*.txt)|*.txt",
+            FileName = $"cs2a-helper-logs-{DateTime.Now:yyyyMMdd-HHmmss}.txt"
+        };
         if (dialog.ShowDialog(this) != true) return;
         File.WriteAllText(dialog.FileName, _logger.ReadAll());
         FooterStatusText.Text = "Логи экспортированы";
         MessageBox.Show(this, "Диагностические логи сохранены.", "Экспорт логов", MessageBoxButton.OK, MessageBoxImage.Information);
     }
+
     private void ClearLogs_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "Очистить локальный журнал событий?", "Журнал событий", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(this, "Очистить локальный журнал событий?", "Журнал событий",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         _logger.Clear();
         LogEntries.Children.Clear();
-        LogEntries.Children.Add(new TextBlock { Text = "Журнал очищен. Новые события появятся здесь.", Foreground = new SolidColorBrush(Color.FromRgb(135, 152, 184)), FontSize = 12 });
+        DashboardActivity.Children.Clear();
         FooterStatusText.Text = "Журнал очищен";
     }
+
     private void Logger_EntryAdded(object? sender, LogEntry entry)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.Invoke(() => Logger_EntryAdded(sender, entry)); return; }
-        if (LogEntries.Children.Count == 1 && LogEntries.Children[0] is TextBlock placeholder && placeholder.Text.StartsWith("Пока нет событий", StringComparison.Ordinal))
-            LogEntries.Children.Clear();
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => Logger_EntryAdded(sender, entry));
+            return;
+        }
+        AddLogRow(LogEntries, entry, false);
+        AddLogRow(DashboardActivity, entry, true);
+    }
+
+    private static void AddLogRow(StackPanel destination, LogEntry entry, bool compact)
+    {
+        if (destination.Children.Count == 1 && destination.Children[0] is TextBlock placeholder)
+            destination.Children.Clear();
+
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(compact ? 70 : 80) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(compact ? 85 : 100) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var time = new TextBlock { Text = entry.Timestamp.ToString("HH:mm:ss"), Foreground = new SolidColorBrush(Color.FromRgb(119, 143, 177)), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-        var module = new TextBlock { Text = entry.Module.ToUpperInvariant(), Foreground = new SolidColorBrush(Color.FromRgb(150, 190, 235)), FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
-        var message = new TextBlock { Text = entry.Message, Foreground = new SolidColorBrush(Color.FromRgb(206, 218, 237)), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(module, 1); Grid.SetColumn(message, 2);
-        grid.Children.Add(time); grid.Children.Add(module); grid.Children.Add(message);
-        LogEntries.Children.Insert(0, new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(35, 145, 174, 215)), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(3, 10, 3, 10), Child = grid });
-        while (LogEntries.Children.Count > 101) LogEntries.Children.RemoveAt(LogEntries.Children.Count - 1);
+        var time = new TextBlock
+        {
+            Text = entry.Timestamp.ToString("HH:mm:ss"),
+            Foreground = new SolidColorBrush(Color.FromRgb(117, 132, 148)),
+            FontSize = compact ? 10 : 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Consolas")
+        };
+        var module = new TextBlock
+        {
+            Text = entry.Module.ToUpperInvariant(),
+            Foreground = new SolidColorBrush(Color.FromRgb(197, 243, 106)),
+            FontSize = 9,
+            FontWeight = FontWeights.Bold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var message = new TextBlock
+        {
+            Text = entry.Message,
+            Foreground = new SolidColorBrush(Color.FromRgb(205, 215, 225)),
+            FontSize = compact ? 10 : 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxHeight = compact ? 28 : 40
+        };
+        Grid.SetColumn(module, 1);
+        Grid.SetColumn(message, 2);
+        grid.Children.Add(time);
+        grid.Children.Add(module);
+        grid.Children.Add(message);
+        var row = new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.FromArgb(36, 133, 154, 174)),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = compact ? new Thickness(2, 7, 2, 7) : new Thickness(3, 10, 3, 10),
+            Child = grid,
+            Opacity = 0
+        };
+        destination.Children.Insert(0, row);
+        row.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        while (destination.Children.Count > (compact ? 6 : 101))
+            destination.Children.RemoveAt(destination.Children.Count - 1);
+    }
+
+    private void ApplyStartupSetting()
+    {
+        const string runKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(runKey);
+            if (key is null) return;
+            if (_settings.StartWithWindows && !string.IsNullOrWhiteSpace(Environment.ProcessPath))
+                key.SetValue("CS2A Helper", $"\"{Environment.ProcessPath}\"");
+            else
+                key.DeleteValue("CS2A Helper", false);
+        }
+        catch (Exception ex) { _logger.Write("settings", $"Автозапуск Windows: {ex.Message}", "warning"); }
+    }
+
+    private void ApplyTraySetting()
+    {
+        if (_settings.MinimizeToTray) InitializeTrayIcon();
+        else
+        {
+            _trayIcon?.Dispose();
+            _trayIcon = null;
+        }
+    }
+
+    private void InitializeTrayIcon()
+    {
+        if (_trayIcon is not null) return;
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Text = "CS2A Helper",
+            Icon = System.Drawing.SystemIcons.Application,
+            Visible = true
+        };
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Открыть CS2A Helper", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Выход", null, (_, _) => Dispatcher.Invoke(Close));
+        _trayIcon.ContextMenuStrip = menu;
+        _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized && _settings.MinimizeToTray && _trayIcon is not null)
+            Hide();
+    }
+
+    private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        StopSpamLoop("Приложение закрывается");
+        _clockTimer.Stop();
+        _automation.Dispose();
+        await _telegram.StopAsync();
+        _api.Dispose();
+        _trayIcon?.Dispose();
+        _trayIcon = null;
+    }
+
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        StateChanged += Window_StateChanged;
+        if (_settings.TelegramAutoMonitor && _settings.TelegramApiId > 0 &&
+            !string.IsNullOrWhiteSpace(LocalSecretStore.Load("telegram-api-hash")) &&
+            !string.IsNullOrWhiteSpace(LocalSecretStore.Load("telegram-phone")))
+        {
+            try
+            {
+                await _telegram.StartAsync(_settings.TelegramApiId,
+                    LocalSecretStore.Load("telegram-api-hash"),
+                    LocalSecretStore.Load("telegram-phone"),
+                    _settings.TelegramMirror,
+                    _settings.PromoIntervalSeconds,
+                    _settings.TelegramScanDays,
+                    true);
+                SetPulse(PromoTelegramPulse, true);
+            }
+            catch (Exception ex) { TelegramStatusText.Text = $"Автоподключение Telegram: {ex.Message}"; }
+        }
     }
 }

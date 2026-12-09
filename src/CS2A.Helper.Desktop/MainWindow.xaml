@@ -3,7 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
  Title="CS2A Helper" Width="1460" Height="920" MinWidth="1180" MinHeight="760"
- WindowStartupLocation="CenterScreen" Background="#080B10">
+ WindowStartupLocation="CenterScreen" Background="#080B10" Loaded="Window_Loaded" Closing="Window_Closing">
  <Window.Triggers>
   <EventTrigger RoutedEvent="Loaded">
    <BeginStoryboard><Storyboard AutoReverse="True" RepeatBehavior="Forever">

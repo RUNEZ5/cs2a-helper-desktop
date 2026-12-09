@@ -22,7 +22,6 @@ public sealed class LocalSettings
     public int TelegramScanDays { get; set; } = 7;
     public bool TelegramAutoMonitor { get; set; }
     public int SpamIntervalSeconds { get; set; } = 5;
-    public string SpamTemplateJson { get; set; } = "";
 
     public static LocalSettings Load()
     {
