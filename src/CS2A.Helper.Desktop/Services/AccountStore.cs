@@ -1,0 +1,158 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace CS2A.Helper.Desktop.Services;
+
+public sealed record AccountProfile(string Id, string Username, DateTimeOffset AddedAt)
+{
+    public string DisplayName => string.IsNullOrWhiteSpace(Username) ? "Аккаунт CS2A" : Username;
+}
+
+public static class AccountStore
+{
+    private sealed class StoreState
+    {
+        public string ActiveAccountId { get; set; } = "";
+        public List<AccountProfile> Accounts { get; set; } = [];
+    }
+
+    private static readonly object Sync = new();
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CS2A Helper", "accounts");
+    private static readonly string StatePath = Path.Combine(Folder, "accounts.json");
+    private static readonly string TokensFolder = Path.Combine(Folder, "tokens");
+
+    public static IReadOnlyList<AccountProfile> GetAccounts()
+    {
+        lock (Sync) return ReadState().Accounts.ToArray();
+    }
+
+    public static AccountProfile? GetActiveAccount()
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            return state.Accounts.FirstOrDefault(x => x.Id == state.ActiveAccountId);
+        }
+    }
+
+    public static string? LoadActiveToken()
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            return LoadTokenCore(state.ActiveAccountId);
+        }
+    }
+
+    public static string? LoadToken(string accountId)
+    {
+        lock (Sync) return LoadTokenCore(accountId);
+    }
+
+    public static AccountProfile SaveToken(string token, string? username = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        lock (Sync)
+        {
+            Directory.CreateDirectory(TokensFolder);
+            var state = ReadState();
+            var normalizedName = username?.Trim() ?? "";
+            var account = !string.IsNullOrWhiteSpace(normalizedName)
+                ? state.Accounts.FirstOrDefault(x => string.Equals(x.Username, normalizedName, StringComparison.OrdinalIgnoreCase))
+                : state.Accounts.FirstOrDefault(x => x.Id == state.ActiveAccountId);
+
+            if (account is null)
+            {
+                account = new AccountProfile(Guid.NewGuid().ToString("N"),
+                    string.IsNullOrWhiteSpace(normalizedName) ? $"Аккаунт {state.Accounts.Count + 1}" : normalizedName,
+                    DateTimeOffset.UtcNow);
+                state.Accounts.Add(account);
+            }
+            else if (!string.IsNullOrWhiteSpace(normalizedName) && account.Username != normalizedName)
+            {
+                account = account with { Username = normalizedName };
+                var index = state.Accounts.FindIndex(x => x.Id == account.Id);
+                state.Accounts[index] = account;
+            }
+
+            var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser);
+            WriteAtomic(TokenPath(account.Id), encrypted);
+            state.ActiveAccountId = account.Id;
+            SaveState(state);
+            return account;
+        }
+    }
+
+    public static bool SetActive(string accountId)
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            if (!state.Accounts.Any(x => x.Id == accountId) || string.IsNullOrWhiteSpace(LoadTokenCore(accountId)))
+                return false;
+            state.ActiveAccountId = accountId;
+            SaveState(state);
+            return true;
+        }
+    }
+
+    public static bool Remove(string accountId)
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var removed = state.Accounts.RemoveAll(x => x.Id == accountId) > 0;
+            if (!removed) return false;
+            var path = TokenPath(accountId);
+            if (File.Exists(path)) File.Delete(path);
+            if (state.ActiveAccountId == accountId)
+                state.ActiveAccountId = state.Accounts.FirstOrDefault()?.Id ?? "";
+            SaveState(state);
+            return true;
+        }
+    }
+
+    private static StoreState ReadState()
+    {
+        try
+        {
+            if (!File.Exists(StatePath)) return new();
+            return JsonSerializer.Deserialize<StoreState>(File.ReadAllText(StatePath), JsonOptions) ?? new();
+        }
+        catch { return new(); }
+    }
+
+    private static void SaveState(StoreState state)
+    {
+        Directory.CreateDirectory(Folder);
+        var json = JsonSerializer.Serialize(state, JsonOptions);
+        WriteAtomic(StatePath, Encoding.UTF8.GetBytes(json));
+    }
+
+    private static string? LoadTokenCore(string accountId)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(accountId)) return null;
+            var path = TokenPath(accountId);
+            if (!File.Exists(path)) return null;
+            return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser));
+        }
+        catch { return null; }
+    }
+
+    private static string TokenPath(string accountId) =>
+        Path.Combine(TokensFolder, accountId + ".dat");
+
+    private static void WriteAtomic(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
+        File.WriteAllBytes(temp, bytes);
+        File.Move(temp, path, true);
+    }
+}
