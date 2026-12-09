@@ -117,6 +117,7 @@ public partial class MainWindow : Window
         {
             var active = CredentialStore.GetActiveAccount();
             SetAccountStatus("Аккаунт подключён", $"Активный профиль: {active?.DisplayName ?? "CS2A"} · JWT зашифрован локально.");
+            _ = LinkCurrentAccountAsync("запуск приложения");
         }
 
         ShowPage("Dashboard");
@@ -444,7 +445,7 @@ public partial class MainWindow : Window
         _ = EnsureBrowserAsync();
     }
 
-    private void Connect_Click(object sender, RoutedEventArgs e)
+    private async void Connect_Click(object sender, RoutedEventArgs e)
     {
         var token = JwtTokenBox.Text.Trim();
         if (!token.StartsWith("eyJ", StringComparison.Ordinal) || token.Length < 30)
@@ -462,10 +463,32 @@ public partial class MainWindow : Window
             SetAccountStatus("Аккаунт подключён", $"Активный профиль: {active?.DisplayName ?? "CS2A"} · токен зашифрован Windows DPAPI.");
             _logger.Write("account", "JWT сохранён локально с защитой DPAPI", "ok");
             FooterStatusText.Text = "Аккаунт подключён";
+            await LinkCurrentAccountAsync("ручное подключение JWT");
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "Не удалось сохранить токен", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async Task LinkCurrentAccountAsync(string source)
+    {
+        if (_license?.Valid != true) return;
+        var jwt = CredentialStore.Load();
+        if (string.IsNullOrWhiteSpace(jwt)) return;
+
+        var result = await LicenseService.LinkAccountAsync(jwt);
+        if (result.Linked)
+        {
+            _logger.Write("license", $"Аккаунт CS2A привязан к лицензии ({source}).", "ok");
+            return;
+        }
+
+        _logger.Write("license", $"Не удалось привязать аккаунт CS2A ({source}): {result.Message}", result.NetworkError ? "warning" : "bad");
+        if (!result.NetworkError)
+        {
+            ConnectionStatusText.Text = result.Message;
+            FooterStatusText.Text = "Не удалось привязать аккаунт к лицензии";
         }
     }
 
@@ -578,6 +601,8 @@ public partial class MainWindow : Window
         ResetBrowserForAccount();
         RefreshAccountsList();
         var token = CredentialStore.Load();
+        if (!string.IsNullOrWhiteSpace(token))
+            await LinkCurrentAccountAsync("переключение профиля");
         SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
             $"Активный профиль: {selected.DisplayName}. Автоматизации остановлены.");
         _logger.Write("account", $"Активный профиль изменён: {selected.DisplayName}", "ok");
@@ -997,6 +1022,7 @@ public partial class MainWindow : Window
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
                         CredentialStore.Save(token, username);
                         RefreshAccountsList();
+                        await LinkCurrentAccountAsync("авторизация во встроенном браузере");
                         var active = CredentialStore.GetActiveAccount();
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
                             ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
