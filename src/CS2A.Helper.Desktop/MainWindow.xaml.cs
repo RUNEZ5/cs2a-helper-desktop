@@ -539,7 +539,6 @@ public partial class MainWindow : Window
         RefreshAccountProfiles();
         _logger.Write("account", $"Переключение на профиль: {profile.Username}", "ok");
         ShowPage("Spam");
-        _ = EnsureBrowserAsync();
     }
 
     private void Disconnect_Click(object sender, RoutedEventArgs e)
