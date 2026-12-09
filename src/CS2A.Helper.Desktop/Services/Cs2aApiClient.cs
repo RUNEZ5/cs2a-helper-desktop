@@ -22,5 +22,15 @@ public sealed class Cs2aApiClient : IDisposable
         using var response = await _http.SendAsync(request, token);
         return (response.StatusCode, await response.Content.ReadAsStringAsync(token));
     }
+    public async Task<(HttpStatusCode Status, string Body)> GetAsync(string path, string jwt, CancellationToken token = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://onemails.net" + path);
+        request.Headers.TryAddWithoutValidation("Authorization", $"JWT {jwt}");
+        request.Headers.TryAddWithoutValidation("Origin", "https://cs2a.run");
+        request.Headers.Referrer = new Uri("https://cs2a.run/");
+        using var response = await _http.SendAsync(request, token);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(token));
+    }
+
     public void Dispose() => _http.Dispose();
 }
