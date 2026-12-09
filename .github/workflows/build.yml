@@ -32,20 +32,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Download CS2 weapon artwork and generate app icon
+      - name: Generate application icon
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path src/CS2A.Helper.Desktop/Assets | Out-Null
           $assets = "src/CS2A.Helper.Desktop/Assets"
-          $images = @{
-            "weapon_ak47.png" = "https://cdn.cs2c.app/images/econ/weapons/base_weapons/weapon_ak47_png.png"
-            "weapon_m4a1s.png" = "https://cdn.cs2c.app/images/econ/weapons/base_weapons/weapon_m4a1_silencer_png.png"
-            "weapon_awp.png" = "https://cdn.cs2c.app/images/econ/weapons/base_weapons/weapon_awp_png.png"
-          }
-          foreach ($name in $images.Keys) {
-            try { Invoke-WebRequest -Uri $images[$name] -OutFile (Join-Path $assets $name) -TimeoutSec 30 }
-            catch { Write-Warning "Could not download $name from CS2 CDN: $_" }
-          }
           python -m pip install pillow
           python installer/create_assets.py "$assets"
       - name: Restore
