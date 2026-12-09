@@ -1,0 +1,211 @@
+using CS2A.Helper.Desktop.Models;
+
+namespace CS2A.Helper.Desktop.Services;
+
+public sealed record AutomationSnapshot(
+    bool FarmActive,
+    DateTimeOffset? FarmNextUtc,
+    bool RafflesActive,
+    DateTimeOffset? RafflesNextUtc,
+    int RaffleSchedules);
+
+public sealed class AutomationCoordinator : IDisposable
+{
+    private readonly FarmService _farm;
+    private readonly RaffleService _raffles;
+    private readonly AppLogger _logger;
+    private readonly SemaphoreSlim _raffleQueue = new(1, 1);
+    private readonly object _sync = new();
+    private CancellationTokenSource? _farmCts;
+    private CancellationTokenSource? _raffleCts;
+    private DateTimeOffset? _farmNext;
+    private readonly Dictionary<int, DateTimeOffset> _raffleNext = new();
+
+    public event Action<AutomationSnapshot>? StateChanged;
+
+    public AutomationCoordinator(FarmService farm, RaffleService raffles, AppLogger logger)
+    {
+        _farm = farm;
+        _raffles = raffles;
+        _logger = logger;
+    }
+
+    public AutomationSnapshot Snapshot
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return new(
+                    _farmCts is { IsCancellationRequested: false },
+                    _farmNext,
+                    _raffleCts is { IsCancellationRequested: false },
+                    _raffleNext.Count == 0 ? null : _raffleNext.Values.Min(),
+                    _raffleNext.Count);
+            }
+        }
+    }
+
+    public void StartFarm(Func<string?> jwtProvider, Func<bool> sellProvider)
+    {
+        StopFarm();
+        var cts = new CancellationTokenSource();
+        lock (_sync)
+        {
+            _farmCts = cts;
+            _farmNext = NextMoscowThreeAm();
+        }
+        _logger.Write("farm", "Автоматизация включена · ежедневная проверка в 03:00 МСК", "ok");
+        Publish();
+        _ = FarmLoopAsync(jwtProvider, sellProvider, cts.Token);
+    }
+
+    public void StopFarm()
+    {
+        CancellationTokenSource? cts;
+        lock (_sync)
+        {
+            cts = _farmCts;
+            _farmCts = null;
+            _farmNext = null;
+        }
+        cts?.Cancel();
+        cts?.Dispose();
+        if (cts is not null) _logger.Write("farm", "Автоматизация остановлена", "info");
+        Publish();
+    }
+
+    public void StartRaffles(Func<string?> jwtProvider)
+    {
+        StopRaffles();
+        var cts = new CancellationTokenSource();
+        lock (_sync)
+        {
+            _raffleCts = cts;
+            _raffleNext.Clear();
+            foreach (var item in Catalog.Lotteries)
+                _raffleNext[item.Id] = DateTimeOffset.UtcNow.AddMinutes(item.CycleMinutes).AddSeconds(10);
+        }
+        _logger.Write("raffles", $"Автоучастие включено · запущено {Catalog.Lotteries.Length} расписаний", "ok");
+        Publish();
+        var index = 0;
+        foreach (var item in Catalog.Lotteries)
+        {
+            var stagger = TimeSpan.FromSeconds(index++ * 3);
+            _ = RaffleLoopAsync(item, jwtProvider, stagger, cts.Token);
+        }
+    }
+
+    public void StopRaffles()
+    {
+        CancellationTokenSource? cts;
+        lock (_sync)
+        {
+            cts = _raffleCts;
+            _raffleCts = null;
+            _raffleNext.Clear();
+        }
+        cts?.Cancel();
+        cts?.Dispose();
+        if (cts is not null) _logger.Write("raffles", "Автоучастие остановлено", "info");
+        Publish();
+    }
+
+    private async Task FarmLoopAsync(Func<string?> jwtProvider, Func<bool> sellProvider, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var next = NextMoscowThreeAm();
+                lock (_sync) _farmNext = next;
+                Publish();
+                await Task.Delay(next - DateTimeOffset.UtcNow, token);
+
+                var jwt = jwtProvider();
+                if (string.IsNullOrWhiteSpace(jwt))
+                {
+                    _logger.Write("farm", "Плановая проверка пропущена: аккаунт не подключён", "warning");
+                }
+                else
+                {
+                    _logger.Write("farm", "Запущена плановая проверка ежедневного яйца", "info");
+                    await _farm.ClaimOpenDailyEggAsync(jwt, sellProvider(), token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { _logger.Write("farm", $"Сбой планировщика: {ex.Message}", "bad"); }
+        finally
+        {
+            lock (_sync)
+            {
+                if (_farmCts?.Token == token) { _farmCts = null; _farmNext = null; }
+            }
+            Publish();
+        }
+    }
+
+    private async Task RaffleLoopAsync(Lottery lottery, Func<string?> jwtProvider, TimeSpan stagger, CancellationToken token)
+    {
+        try
+        {
+            var firstDelay = TimeSpan.FromMinutes(lottery.CycleMinutes).Add(TimeSpan.FromSeconds(10)) + stagger;
+            await Task.Delay(firstDelay, token);
+            while (!token.IsCancellationRequested)
+            {
+                var jwt = jwtProvider();
+                if (string.IsNullOrWhiteSpace(jwt))
+                {
+                    _logger.Write("raffles", $"{lottery.Name}: запуск пропущен — аккаунт не подключён", "warning");
+                }
+                else
+                {
+                    await _raffleQueue.WaitAsync(token);
+                    try
+                    {
+                        _logger.Write("raffles", $"Плановое участие: {lottery.Name}", "info");
+                        await _raffles.JoinAsync(lottery, jwt, token);
+                        await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+                    }
+                    finally { _raffleQueue.Release(); }
+                }
+
+                lock (_sync) _raffleNext[lottery.Id] = DateTimeOffset.UtcNow.AddMinutes(lottery.CycleMinutes);
+                Publish();
+                await Task.Delay(TimeSpan.FromMinutes(lottery.CycleMinutes), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { _logger.Write("raffles", $"{lottery.Name}: сбой расписания: {ex.Message}", "bad"); }
+        finally
+        {
+            lock (_sync) _raffleNext.Remove(lottery.Id);
+            Publish();
+        }
+    }
+
+    private static DateTimeOffset NextMoscowThreeAm()
+    {
+        var mskNow = DateTimeOffset.UtcNow.AddHours(3);
+        var target = new DateTime(mskNow.Year, mskNow.Month, mskNow.Day, 3, 0, 0, DateTimeKind.Unspecified);
+        if (target <= mskNow.DateTime) target = target.AddDays(1);
+        return new DateTimeOffset(target, TimeSpan.FromHours(3)).ToUniversalTime();
+    }
+
+    public static string Describe(DateTimeOffset? utc)
+    {
+        if (utc is null) return "Не запланировано";
+        var msk = utc.Value.ToOffset(TimeSpan.FromHours(3));
+        return $"Следующий запуск · {msk:dd.MM в HH:mm} МСК";
+    }
+
+    private void Publish() => StateChanged?.Invoke(Snapshot);
+
+    public void Dispose()
+    {
+        StopFarm();
+        StopRaffles();
+        _raffleQueue.Dispose();
+    }
+}
