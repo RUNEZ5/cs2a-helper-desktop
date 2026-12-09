@@ -77,7 +77,7 @@ public sealed class UpdateWindow : Window
             _status.Text = "Обновление установлено";
             _detail.Text = "Запускаем новую версию CS2A Helper…";
             await Task.Delay(650);
-            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\\\"{exe}\\\"", WorkingDirectory = installDir, UseShellExecute = true });
+            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{exe}\"", WorkingDirectory = installDir, UseShellExecute = true });
             _finished = true;
             Close();
         }
