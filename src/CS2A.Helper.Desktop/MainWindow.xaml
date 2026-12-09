@@ -439,14 +439,15 @@
      </Grid>
     </Border>
    </Grid>
-   <Grid x:Name="StartupOverlay" Grid.ColumnSpan="2" Panel.ZIndex="100" Background="#F0080D16" Visibility="Visible">
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Width="760">
-     <Border Background="#142235" BorderBrush="#38536F" BorderThickness="1" CornerRadius="3" Padding="42,34" HorizontalAlignment="Center">
-     <Border x:Name="StartupAccent" Height="3" Width="18" Background="#83A9D6" HorizontalAlignment="Center" CornerRadius="2" Opacity="0" Margin="0,0,0,24"/>
-     <TextBlock Text="CS2A HELPER  /  DESKTOP" Foreground="#83A9D6" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,17"/>
-     <TextBlock x:Name="StartupText" Text="Кролик Павриель хочет тебя цапнуть." Foreground="#F1F5FA" FontSize="36" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" Opacity="0"/>
-     <TextBlock Text="ПОДГОТОВКА РАБОЧЕГО ПРОСТРАНСТВА" Foreground="#8B9BAE" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,24,0,0" Opacity=".8"/>
-    </StackPanel>
+   <Grid x:Name="StartupOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="100" Background="#F0080D16" Visibility="Visible">
+    <Border Background="#101D2D" BorderBrush="#38536F" BorderThickness="1" CornerRadius="5" Padding="54,42" HorizontalAlignment="Center" VerticalAlignment="Center">
+     <StackPanel HorizontalAlignment="Center" Width="760">
+      <Border x:Name="StartupAccent" Height="3" Width="18" Background="#83B8EA" HorizontalAlignment="Center" CornerRadius="2" Opacity="0" Margin="0,0,0,24"/>
+      <TextBlock Text="CS2A HELPER  /  DESKTOP" Foreground="#A7C9EB" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,17"/>
+      <TextBlock x:Name="StartupText" Text="Кролик Павриель хочет тебя цапнуть." Foreground="#FFFFFF" FontSize="36" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" Opacity="0"/>
+      <TextBlock Text="ПОДГОТОВКА РАБОЧЕГО ПРОСТРАНСТВА" Foreground="#A9BBD0" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,24,0,0" Opacity="1"/>
+     </StackPanel>
+    </Border>
    </Grid>
   </Grid>
  </Border>
