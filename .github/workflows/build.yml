@@ -49,6 +49,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path installer-input | Out-Null
           Copy-Item publish/* installer-input/ -Recurse -Force
           Copy-Item WebView2Bootstrapper.exe installer-input/
+      - name: Package in-app update archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path Output | Out-Null
+          Compress-Archive -Path "publish\\*" -DestinationPath "Output/CS2A-Helper-Desktop-Update.zip" -CompressionLevel Optimal
       - name: Compile installer
         shell: pwsh
         run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=0.4.${{ github.run_number }}" "installer\CS2A-Helper.iss"'
@@ -67,4 +72,4 @@ jobs:
           name: CS2A Helper Desktop v0.4.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: Output/CS2A-Helper-Setup.exe
+          files: |\n            Output/CS2A-Helper-Setup.exe\n            Output/CS2A-Helper-Desktop-Update.zip
