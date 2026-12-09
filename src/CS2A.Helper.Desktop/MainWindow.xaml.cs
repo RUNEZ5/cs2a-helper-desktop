@@ -1069,7 +1069,7 @@ public partial class MainWindow : Window
             SetPulse(DashboardPromoPulse, true);
             SpamStateText.Text = "Автоотправка активна · ожидание ответа";
             _logger.Write("spam", "Автоматизация чата запущена", "ok");
-            _ = SpamLoopAsync(message, jwt, cts.Token);
+            _ = SpamLoopAsync(message, jwt, SiteBrowser, cts.Token);
             UpdateAutomationVisuals(_automation.Snapshot);
         }
         catch (Exception ex)
@@ -1079,7 +1079,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task SpamLoopAsync(string message, string jwt, CancellationToken token)
+    private async Task SpamLoopAsync(string message, string jwt, WebView2CompositionControl browser, CancellationToken token)
     {
         var sent = 0;
         var failures = 0;
@@ -1091,7 +1091,7 @@ public partial class MainWindow : Window
                 var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _spamPending[requestId] = completion;
                 var script = $"window.__cs2aSend({JsonSerializer.Serialize(message)}, {JsonSerializer.Serialize(jwt)}, {requestId});";
-                await SiteBrowser.CoreWebView2.ExecuteScriptAsync(script);
+                await browser.CoreWebView2.ExecuteScriptAsync(script);
                 var raw = await completion.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
                 using var result = JsonDocument.Parse(raw);
                 var ok = result.RootElement.TryGetProperty("ok", out var okValue) && okValue.ValueKind == JsonValueKind.True;
