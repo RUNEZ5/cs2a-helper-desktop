@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,7 +26,6 @@ namespace CS2A.Helper.Desktop;
 
 public partial class MainWindow : Window
 {
-    private static readonly HttpClient RaffleImageClient = new();
     private static readonly HttpClient RaffleImageClient = new();
     private bool _updateCheckInProgress;
     private readonly LocalSettings _settings = LocalSettings.Load();
@@ -110,52 +110,6 @@ public partial class MainWindow : Window
         else if (_settings.AutoRaffleIds.Count > 0) _automation.StartRaffles(CredentialStore.Load, _settings.AutoRaffleIds);
         RafflesItems.Loaded += (_, _) => RefreshRaffleAutoButtons();
         if (_settings.MinimizeToTray) InitializeTrayIcon();
-    }
-
-    private async Task LoadRaffleImagesAsync()
-    {
-        try
-        {
-            var images = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var endpoint in new[]
-            {
-                "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json",
-                "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/keychains.json"
-            })
-            {
-                using var response = await RaffleImageClient.GetAsync(endpoint);
-                response.EnsureSuccessStatusCode();
-                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                if (document.RootElement.ValueKind != JsonValueKind.Array) continue;
-                foreach (var item in document.RootElement.EnumerateArray())
-                {
-                    if (!item.TryGetProperty("name", out var nameValue) ||
-                        !item.TryGetProperty("image", out var imageValue)) continue;
-                    var name = nameValue.GetString();
-                    var image = imageValue.GetString();
-                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(image)) continue;
-                    images[NormalizeRaffleSkinName(name)] = image;
-                }
-            }
-
-            var items = Catalog.Lotteries.Select(lottery =>
-            {
-                images.TryGetValue(NormalizeRaffleSkinName(lottery.Name), out var image);
-                return lottery with { ImageUrl = image ?? "" };
-            }).ToArray();
-            await Dispatcher.InvokeAsync(() => RafflesItems.ItemsSource = items);
-            _logger.Write("raffles", $"Загружены изображения предметов: {items.Count(item => !string.IsNullOrWhiteSpace(item.ImageUrl))}/{items.Length}", "info");
-        }
-        catch (Exception ex)
-        {
-            _logger.Write("raffles", $"Не удалось загрузить изображения скинов: {ex.Message}", "warning");
-        }
-    }
-
-    private static string NormalizeRaffleSkinName(string name)
-    {
-        var wearStart = name.IndexOf(" (", StringComparison.Ordinal);
-        return (wearStart >= 0 ? name[..wearStart] : name).Trim();
     }
 
     private async Task LoadRaffleImagesAsync()
