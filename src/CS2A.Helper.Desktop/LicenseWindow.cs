@@ -22,7 +22,8 @@ public sealed class LicenseWindow : Window
     private readonly Grid _checkingView = new();
     private readonly Grid _activationView = new();
     private readonly WpfTextBox _key = new();
-    private readonly TextBlock _status = new();
+    private readonly TextBlock _checkingStatus = new();
+    private readonly TextBlock _activationStatus = new();
     private readonly WpfButton _activate = new();
     private readonly WpfProgressBar _progress = new();
     private bool _opening;
@@ -112,13 +113,13 @@ public sealed class LicenseWindow : Window
         _progress.Background = Brush("#1D2A39");
         _progress.BorderThickness = new Thickness(0);
         panel.Children.Add(_progress);
-        _status.Text = "Проверка сохранённой лицензии…";
-        _status.FontSize = 11;
-        _status.Foreground = MutedBrush;
-        _status.TextAlignment = TextAlignment.Center;
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.Margin = new Thickness(0, 17, 0, 0);
-        panel.Children.Add(_status);
+        _checkingStatus.Text = "Проверка сохранённой лицензии…";
+        _checkingStatus.FontSize = 11;
+        _checkingStatus.Foreground = MutedBrush;
+        _checkingStatus.TextAlignment = TextAlignment.Center;
+        _checkingStatus.TextWrapping = TextWrapping.Wrap;
+        _checkingStatus.Margin = new Thickness(0, 17, 0, 0);
+        panel.Children.Add(_checkingStatus);
         _checkingView.Children.Add(panel);
         _checkingView.Visibility = Visibility.Collapsed;
     }
@@ -178,13 +179,13 @@ public sealed class LicenseWindow : Window
         _activate.Click += Activate_Click;
         panel.Children.Add(_activate);
 
-        _status.Text = "Ключ привязывается к этому компьютеру. Один ключ — одно устройство.";
-        _status.Foreground = MutedBrush;
-        _status.FontSize = 10;
-        _status.TextAlignment = TextAlignment.Center;
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.Margin = new Thickness(5, 15, 5, 0);
-        panel.Children.Add(_status);
+        _activationStatus.Text = "Ключ привязывается к этому компьютеру. Один ключ — одно устройство.";
+        _activationStatus.Foreground = MutedBrush;
+        _activationStatus.FontSize = 10;
+        _activationStatus.TextAlignment = TextAlignment.Center;
+        _activationStatus.TextWrapping = TextWrapping.Wrap;
+        _activationStatus.Margin = new Thickness(5, 15, 5, 0);
+        panel.Children.Add(_activationStatus);
 
         var contact = new TextBlock
         {
@@ -245,8 +246,8 @@ public sealed class LicenseWindow : Window
         _activationView.Visibility = Visibility.Collapsed;
         _checkingView.Visibility = Visibility.Visible;
         _progress.IsIndeterminate = true;
-        _status.Text = message;
-        _status.Foreground = MutedBrush;
+        _checkingStatus.Text = message;
+        _checkingStatus.Foreground = MutedBrush;
     }
 
     private void ShowActivation(string message)
@@ -256,8 +257,8 @@ public sealed class LicenseWindow : Window
         _activate.IsEnabled = true;
         _activate.Content = "АКТИВИРОВАТЬ ЛИЦЕНЗИЮ";
         _key.IsEnabled = true;
-        _status.Text = message;
-        _status.Foreground = Brush("#E5B56E");
+        _checkingStatus.Text = message;
+        _checkingStatus.Foreground = Brush("#E5B56E");
         _key.Focus();
     }
 
