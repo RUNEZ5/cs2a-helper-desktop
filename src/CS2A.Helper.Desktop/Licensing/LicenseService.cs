@@ -40,12 +40,25 @@ public static class LicenseService
         var token = LocalSecretStore.Load("license-token");
         if (string.IsNullOrWhiteSpace(token)) return new(false, "Лицензия ещё не активирована.");
         var result = await SendAsync("/api/validate", new { token, deviceId = DeviceId }, cancellationToken);
-        if (result.Valid) LocalSecretStore.Save("license-last-validated", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
+        if (result.Valid)
+        {
+            LocalSecretStore.Save("license-last-validated", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
+            LocalSecretStore.Save("license-duration-days", result.DurationDays?.ToString() ?? "perpetual");
+            LocalSecretStore.Save("license-is-trial", result.IsTrial ? "1" : "0");
+        }
         return result;
     }
 
     public static void SaveToken(string token) => LocalSecretStore.Save("license-token", token);
     public static void ClearToken() => LocalSecretStore.Clear("license-token");
+
+    public static LicenseResult GetCachedEntitlements()
+    {
+        var raw = LocalSecretStore.Load("license-duration-days");
+        int? days = int.TryParse(raw, out var value) ? value : raw == "perpetual" ? null : 0;
+        var trial = LocalSecretStore.Load("license-is-trial") == "1";
+        return new(true, DurationDays: days, IsTrial: trial);
+    }
 
     public static bool HasOfflineGrace()
     {
