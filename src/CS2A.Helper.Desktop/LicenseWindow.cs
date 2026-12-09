@@ -257,8 +257,8 @@ public sealed class LicenseWindow : Window
         _activate.IsEnabled = true;
         _activate.Content = "АКТИВИРОВАТЬ ЛИЦЕНЗИЮ";
         _key.IsEnabled = true;
-        _checkingStatus.Text = message;
-        _checkingStatus.Foreground = Brush("#E5B56E");
+        _activationStatus.Text = message;
+        _activationStatus.Foreground = Brush("#E5B56E");
         _key.Focus();
     }
 
