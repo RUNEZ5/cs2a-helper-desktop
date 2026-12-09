@@ -1146,7 +1146,7 @@ public partial class MainWindow : Window
             var installerPath = await updater.DownloadAsync(latest.Url);
             Process.Start(new ProcessStartInfo { FileName = installerPath, Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART", UseShellExecute = true, Verb = "runas" });
             await Task.Delay(700);
-            Application.Current.Shutdown();
+            System.Windows.Application.Current.Shutdown();
         }
         catch (Exception ex) { _logger.Write("updater", "Проверка обновлений: " + ex.Message, "warning"); }
     }
