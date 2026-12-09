@@ -9,6 +9,7 @@
     <RootNamespace>CS2A.Helper.Desktop</RootNamespace>
     <AssemblyName>CS2A.Helper.Desktop</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\cs2a.ico</ApplicationIcon>
     <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
@@ -17,6 +18,8 @@
     <PackageReference Include="tdlib.native.win-x64" Version="1.8.69" />
   </ItemGroup>
   <ItemGroup>
+    <Resource Include="Assets\cs2a.ico" />
+    <Resource Include="Assets\weapon_*.png" />
     <Content Include="Assets\cs2a_inject.js">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
