@@ -1,70 +1,214 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using CS2A.Helper.Desktop.Licensing;
-using WpfTextBox = System.Windows.Controls.TextBox;
-using WpfButton = System.Windows.Controls.Button;
-using MediaColor = System.Windows.Media.Color;
-using MediaBrushes = System.Windows.Media.Brushes;
 
 namespace CS2A.Helper.Desktop;
 
 public sealed class LicenseWindow : Window
 {
-    private readonly WpfTextBox _key = new();
+    private static readonly Brush BackgroundBrush = Brush("#080D16");
+    private static readonly Brush PanelBrush = Brush("#111C2A");
+    private static readonly Brush AccentBrush = Brush("#83B8EA");
+    private static readonly Brush MutedBrush = Brush("#91A2B5");
+    private readonly Grid _checkingView = new();
+    private readonly Grid _activationView = new();
+    private readonly TextBox _key = new();
     private readonly TextBlock _status = new();
-    private readonly WpfButton _activate = new();
+    private readonly Button _activate = new();
+    private readonly ProgressBar _progress = new();
     private bool _opening;
 
     public LicenseWindow()
     {
-        Title = "CS2A Helper — активация";
-        Width = 520; Height = 410; MinWidth = 480; MinHeight = 380;
+        Title = "CS2A Helper — лицензия";
+        Width = 560;
+        Height = 520;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = new SolidColorBrush(MediaColor.FromRgb(8, 13, 22));
-        Foreground = MediaBrushes.White;
+        WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = true;
 
-        var root = new StackPanel { Margin = new Thickness(38), VerticalAlignment = VerticalAlignment.Center };
-        root.Children.Add(new TextBlock { Text = "CS2A HELPER", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(MediaColor.FromRgb(134,184,232)), HorizontalAlignment = System.Windows.HorizontalAlignment.Center });
-        root.Children.Add(new TextBlock { Text = "АКТИВАЦИЯ ЛИЦЕНЗИИ", FontSize = 23, FontWeight = FontWeights.Bold, Margin = new Thickness(0,14,0,8), HorizontalAlignment = System.Windows.HorizontalAlignment.Center });
-        root.Children.Add(new TextBlock { Text = "Введите лицензионный ключ, полученный после оформления подписки.", FontSize = 12, Foreground = new SolidColorBrush(MediaColor.FromRgb(145,164,184)), TextAlignment = TextAlignment.Center, Margin = new Thickness(0,0,0,24) });
-        _key.Height = 44; _key.Padding = new Thickness(12,8,12,8); _key.FontSize = 14;
-        _key.Background = new SolidColorBrush(MediaColor.FromRgb(17,27,41)); _key.Foreground = MediaBrushes.White;
-        _key.BorderBrush = new SolidColorBrush(MediaColor.FromRgb(55,76,99));
-        _key.ToolTip = "CS2A-XXXXX-XXXXX-XXXXX-XXXXX";
-        root.Children.Add(_key);
-        _activate.Content = "АКТИВИРОВАТЬ"; _activate.Height = 44; _activate.Margin = new Thickness(0,14,0,0);
-        _activate.Background = new SolidColorBrush(MediaColor.FromRgb(74,133,190)); _activate.Foreground = MediaBrushes.White;
-        _activate.FontWeight = FontWeights.Bold; _activate.BorderThickness = new Thickness(0);
-        _activate.Click += Activate_Click;
-        root.Children.Add(_activate);
-        _status.Text = "Ключ привязывается к этому компьютеру и не может быть активирован повторно на другом устройстве.";
-        _status.Foreground = new SolidColorBrush(MediaColor.FromRgb(145,164,184)); _status.FontSize = 11;
-        _status.TextAlignment = TextAlignment.Center; _status.Margin = new Thickness(0,18,0,0);
-        root.Children.Add(_status);
-        var contact = new TextBlock { Text = "Свяжитесь с администратором: t.me/runchikist?direct", Foreground = new SolidColorBrush(MediaColor.FromRgb(134,184,232)), FontSize = 11, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0,16,0,0) };
-        root.Children.Add(contact);
-        Content = root;
+        var frame = new Border
+        {
+            Background = BackgroundBrush,
+            BorderBrush = Brush("#31465D"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(1),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = Colors.Black, BlurRadius = 34, ShadowDepth = 0, Opacity = .55
+            }
+        };
+
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(46) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        frame.Child = root;
+
+        var titlebar = new Grid { Margin = new Thickness(20, 0, 12, 0), Background = Brushes.Transparent };
+        titlebar.ColumnDefinitions.Add(new ColumnDefinition());
+        titlebar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        titlebar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        brand.Children.Add(new Border
+        {
+            Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
+            Background = AccentBrush, Margin = new Thickness(0, 0, 10, 0),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = ColorFrom("#83B8EA"), BlurRadius = 12, Opacity = .8 }
+        });
+        brand.Children.Add(new TextBlock { Text = "CS2A HELPER", Foreground = Brush("#D8E7F6"), FontSize = 10, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        brand.Children.Add(new TextBlock { Text = "  /  LICENSE CENTER", Foreground = Brush("#657A91"), FontSize = 9, VerticalAlignment = VerticalAlignment.Center });
+        titlebar.Children.Add(brand);
+        var close = new Button
+        {
+            Content = "×", Width = 34, Height = 30, FontSize = 20,
+            Background = Brushes.Transparent, Foreground = Brush("#8799AC"),
+            BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        close.Click += (_, _) => Close();
+        Grid.SetColumn(close, 1);
+        titlebar.Children.Add(close);
+        root.Children.Add(titlebar);
+
+        var body = new Grid { Margin = new Thickness(34, 10, 34, 28) };
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
+        body.Children.Add(_checkingView);
+        body.Children.Add(_activationView);
+        BuildCheckingView();
+        BuildActivationView();
+        Content = frame;
+
         Loaded += LicenseWindow_Loaded;
-        _key.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) _ = ActivateAsync(); };
+        _key.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = ActivateAsync(); };
+    }
+
+    private void BuildCheckingView()
+    {
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var mark = new Grid { Width = 76, Height = 76, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 24) };
+        mark.Children.Add(new Ellipse { Fill = Brush("#172B40"), Stroke = Brush("#345675"), StrokeThickness = 1.2 });
+        mark.Children.Add(new TextBlock { Text = "✓", FontSize = 35, FontWeight = FontWeights.Light, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(mark);
+        panel.Children.Add(new TextBlock { Text = "ПРОВЕРКА ПОДПИСКИ", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(new TextBlock { Text = "Проверяем лицензию", FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = "Подключаемся к серверу CS2A и проверяем доступ.", FontSize = 12, Foreground = MutedBrush, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 10, 0, 24) });
+        _progress.Height = 3;
+        _progress.IsIndeterminate = true;
+        _progress.Foreground = AccentBrush;
+        _progress.Background = Brush("#1D2A39");
+        _progress.BorderThickness = new Thickness(0);
+        panel.Children.Add(_progress);
+        _status.Text = "Проверка сохранённой лицензии…";
+        _status.FontSize = 11;
+        _status.Foreground = MutedBrush;
+        _status.TextAlignment = TextAlignment.Center;
+        _status.TextWrapping = TextWrapping.Wrap;
+        _status.Margin = new Thickness(0, 17, 0, 0);
+        panel.Children.Add(_status);
+        _checkingView.Children.Add(panel);
+        _checkingView.Visibility = Visibility.Collapsed;
+    }
+
+    private void BuildActivationView()
+    {
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var top = new Border
+        {
+            Height = 5, Width = 48, CornerRadius = new CornerRadius(3),
+            Background = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 23)
+        };
+        panel.Children.Add(top);
+        panel.Children.Add(new TextBlock { Text = "ДОСТУП К CS2A HELPER", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 9) });
+        panel.Children.Add(new TextBlock { Text = "Активируй лицензию", FontSize = 27, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Введи ключ подписки, чтобы открыть все возможности приложения.",
+            FontSize = 12, Foreground = MutedBrush, TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 10, 18, 25)
+        });
+
+        var keyCard = new Border
+        {
+            Background = PanelBrush, BorderBrush = Brush("#344B63"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(14, 8, 14, 8)
+        };
+        var keyGrid = new Grid();
+        keyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        keyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        keyGrid.Children.Add(new TextBlock { Text = "ЛИЦЕНЗИОННЫЙ КЛЮЧ", FontSize = 9, FontWeight = FontWeights.Bold, Foreground = Brush("#8299B0"), Margin = new Thickness(1, 0, 0, 5) });
+        _key.Background = Brushes.Transparent;
+        _key.Foreground = Brush("#F2F7FC");
+        _key.CaretBrush = AccentBrush;
+        _key.BorderThickness = new Thickness(0);
+        _key.Padding = new Thickness(0, 4, 0, 3);
+        _key.FontSize = 15;
+        _key.FontFamily = new FontFamily("Consolas");
+        _key.MaxLength = 64;
+        _key.ToolTip = "CS2A-XXXXX-XXXXX-XXXXX-XXXXX";
+        Grid.SetRow(_key, 1);
+        keyGrid.Children.Add(_key);
+        keyCard.Child = keyGrid;
+        panel.Children.Add(keyCard);
+
+        _activate.Content = "АКТИВИРОВАТЬ ЛИЦЕНЗИЮ";
+        _activate.Height = 47;
+        _activate.Margin = new Thickness(0, 14, 0, 0);
+        _activate.Background = AccentBrush;
+        _activate.Foreground = Brush("#07111C");
+        _activate.FontSize = 11;
+        _activate.FontWeight = FontWeights.Bold;
+        _activate.BorderThickness = new Thickness(0);
+        _activate.Cursor = Cursors.Hand;
+        _activate.Click += Activate_Click;
+        panel.Children.Add(_activate);
+
+        _status.Text = "Ключ привязывается к этому компьютеру. Один ключ — одно устройство.";
+        _status.Foreground = MutedBrush;
+        _status.FontSize = 10;
+        _status.TextAlignment = TextAlignment.Center;
+        _status.TextWrapping = TextWrapping.Wrap;
+        _status.Margin = new Thickness(5, 15, 5, 0);
+        panel.Children.Add(_status);
+
+        var contact = new TextBlock
+        {
+            Text = "Нужна помощь?  t.me/runchikist?direct",
+            Foreground = Brush("#8CBDEB"), FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 21, 0, 0)
+        };
+        panel.Children.Add(contact);
+        _activationView.Children.Add(panel);
+        _activationView.Visibility = Visibility.Visible;
     }
 
     private async void LicenseWindow_Loaded(object sender, RoutedEventArgs e)
     {
         var token = CS2A.Helper.Desktop.Services.LocalSecretStore.Load("license-token");
         if (string.IsNullOrWhiteSpace(token)) return;
-        SetBusy(true, "Проверяю сохранённую лицензию…");
+
+        ShowChecking("Проверяем сохранённую лицензию…");
         var result = await LicenseService.ValidateAsync();
         if (result.Valid) { OpenMain(result); return; }
         if (result.NetworkError && LicenseService.HasOfflineGrace())
         {
-            _status.Text = "Сервер временно недоступен. Используется ранее подтверждённая лицензия (офлайн-доступ до 72 часов).";
+            ShowChecking("Сервер временно недоступен. Используем ранее подтверждённую лицензию.");
             OpenMain(LicenseService.GetCachedEntitlements());
             return;
         }
         if (!result.NetworkError) LicenseService.ClearToken();
-        SetBusy(false, result.Message + " Введите ключ для активации.");
+        ShowActivation(result.Message + " Введи ключ для активации.");
     }
 
     private async void Activate_Click(object sender, RoutedEventArgs e) => await ActivateAsync();
@@ -72,8 +216,14 @@ public sealed class LicenseWindow : Window
     private async Task ActivateAsync()
     {
         var key = _key.Text.Trim();
-        if (key.Length < 12) { _status.Text = "Введите корректный лицензионный ключ."; return; }
-        SetBusy(true, "Активирую ключ…");
+        if (key.Length < 12)
+        {
+            _status.Text = "Проверь ключ: он должен содержать полный код подписки.";
+            _status.Foreground = Brush("#E5B56E");
+            return;
+        }
+
+        ShowChecking("Активируем ключ и проверяем доступ…");
         var result = await LicenseService.ActivateAsync(key);
         if (result.Valid && !string.IsNullOrWhiteSpace(result.Token))
         {
@@ -82,14 +232,28 @@ public sealed class LicenseWindow : Window
             OpenMain(verified.Valid ? verified : result);
             return;
         }
-        SetBusy(false, result.Message);
+        ShowActivation(result.Message);
     }
 
-    private void SetBusy(bool busy, string message)
+    private void ShowChecking(string message)
     {
-        _activate.IsEnabled = !busy; _key.IsEnabled = !busy;
-        _activate.Content = busy ? "ПОДОЖДИТЕ…" : "АКТИВИРОВАТЬ";
+        _activationView.Visibility = Visibility.Collapsed;
+        _checkingView.Visibility = Visibility.Visible;
+        _progress.IsIndeterminate = true;
         _status.Text = message;
+        _status.Foreground = MutedBrush;
+    }
+
+    private void ShowActivation(string message)
+    {
+        _checkingView.Visibility = Visibility.Collapsed;
+        _activationView.Visibility = Visibility.Visible;
+        _activate.IsEnabled = true;
+        _activate.Content = "АКТИВИРОВАТЬ ЛИЦЕНЗИЮ";
+        _key.IsEnabled = true;
+        _status.Text = message;
+        _status.Foreground = Brush("#E5B56E");
+        _key.Focus();
     }
 
     private void OpenMain(LicenseResult license)
@@ -101,4 +265,7 @@ public sealed class LicenseWindow : Window
         main.Show();
         Close();
     }
+
+    private static SolidColorBrush Brush(string color) => new(ColorFrom(color));
+    private static Color ColorFrom(string color) => (Color)ColorConverter.ConvertFromString(color);
 }
