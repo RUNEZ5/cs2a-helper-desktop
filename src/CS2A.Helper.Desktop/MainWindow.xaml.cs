@@ -1089,9 +1089,31 @@ public partial class MainWindow : Window
         _trayIcon = null;
     }
 
+    private async Task CheckForUpdatesAsync()
+    {
+        try
+        {
+            var updater = new GithubUpdater();
+            var latest = await updater.CheckAsync();
+            var current = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
+            if (latest.Version is null || latest.Url is null || latest.Version <= current) return;
+            var answer = MessageBox.Show(this,
+                "Доступна новая версия CS2A Helper: " + latest.Version + ".\nТекущая версия: " + current + ".\n\nСкачать и установить обновление сейчас?",
+                "Доступно обновление", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (answer != MessageBoxResult.Yes) return;
+            FooterStatusText.Text = "Загрузка обновления...";
+            _logger.Write("updater", "Загрузка версии " + latest.Version, "info");
+            var installerPath = await updater.DownloadAsync(latest.Url);
+            Process.Start(new ProcessStartInfo { FileName = installerPath, Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART", UseShellExecute = true, Verb = "runas" });
+            await Task.Delay(700);
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex) { _logger.Write("updater", "Проверка обновлений: " + ex.Message, "warning"); }
+    }
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         StateChanged += Window_StateChanged;
+        await CheckForUpdatesAsync();
         if (_settings.TelegramAutoMonitor && _settings.TelegramApiId > 0 &&
             !string.IsNullOrWhiteSpace(LocalSecretStore.Load("telegram-api-hash")) &&
             !string.IsNullOrWhiteSpace(LocalSecretStore.Load("telegram-phone")))
