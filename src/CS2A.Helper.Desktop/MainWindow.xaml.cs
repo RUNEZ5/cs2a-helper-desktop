@@ -372,7 +372,7 @@ public partial class MainWindow : Window
         var transform = new TransformGroup();
         transform.Children.Add(scale);
         transform.Children.Add(slide);
-        selected.Page.RenderTransformOrigin = new Point(.5, .08);
+        selected.Page.RenderTransformOrigin = new System.Windows.Point(.5, .08);
         selected.Page.RenderTransform = transform;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         selected.Page.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(430)) { EasingFunction = ease });
