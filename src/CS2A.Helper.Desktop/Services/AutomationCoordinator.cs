@@ -74,20 +74,26 @@ public sealed class AutomationCoordinator : IDisposable
         Publish();
     }
 
-    public void StartRaffles(Func<string?> jwtProvider)
+    public void StartRaffles(Func<string?> jwtProvider, IEnumerable<int>? raffleIds = null)
     {
         StopRaffles();
+        var selectedIds = raffleIds is null
+            ? Catalog.Lotteries.Select(x => x.Id).ToHashSet()
+            : raffleIds.ToHashSet();
+        var selected = Catalog.Lotteries.Where(x => selectedIds.Contains(x.Id)).ToArray();
+        if (selected.Length == 0) return;
+
         var cts = new CancellationTokenSource();
         lock (_sync)
         {
             _raffleCts = cts;
             _raffleNext.Clear();
-            foreach (var item in Catalog.Lotteries)
+            foreach (var item in selected)
                 _raffleNext[item.Id] = DateTimeOffset.UtcNow.AddMinutes(item.CycleMinutes).AddSeconds(10);
         }
-        _logger.Write("raffles", $"Автоучастие включено · запущено {Catalog.Lotteries.Length} расписаний", "ok");
+        _logger.Write("raffles", $"Автоучастие включено · запущено {selected.Length} расписаний", "ok");
         Publish();
-        var tasks = Catalog.Lotteries.Select((item, index) =>
+        var tasks = selected.Select((item, index) =>
             RaffleLoopAsync(item, jwtProvider, TimeSpan.FromSeconds(index * 3), cts.Token)).ToArray();
         _ = Task.WhenAll(tasks).ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
     }

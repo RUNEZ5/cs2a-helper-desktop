@@ -99,6 +99,8 @@ public partial class MainWindow : Window
         UpdateAutomationVisuals(_automation.Snapshot);
         if (_settings.FarmAutoClaim) _automation.StartFarm(CredentialStore.Load, () => _settings.FarmAutoSell);
         if (_settings.RafflesAutoJoin) _automation.StartRaffles(CredentialStore.Load);
+        else if (_settings.AutoRaffleIds.Count > 0) _automation.StartRaffles(CredentialStore.Load, _settings.AutoRaffleIds);
+        RafflesItems.Loaded += (_, _) => RefreshRaffleAutoButtons();
         if (_settings.MinimizeToTray) InitializeTrayIcon();
     }
 
@@ -119,7 +121,9 @@ public partial class MainWindow : Window
     {
         TelegramApiIdBox.Text = _settings.TelegramApiId > 0 ? _settings.TelegramApiId.ToString() : "";
         TelegramPhoneBox.Text = _settings.TelegramPhone;
-        TelegramApiHashBox.Text = LocalSecretStore.Load("telegram-api-hash");
+        TelegramApiHashBox.Password = LocalSecretStore.Load("telegram-api-hash");
+        TelegramScanDaysBox.Text = _settings.TelegramScanDays.ToString();
+        TelegramActivationIntervalBox.Text = _settings.PromoIntervalSeconds.ToString();
         var template = LocalSecretStore.Load("chat-template");
         SpamTemplateBadge.Text = string.IsNullOrWhiteSpace(template) ? "ШАБЛОН НЕ ЗАПИСАН" : "ШАБЛОН СОХРАНЁН ЛОКАЛЬНО";
         SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
@@ -178,8 +182,12 @@ public partial class MainWindow : Window
         _settings.Save();
         if (_settings.RafflesAutoJoin)
             _automation.StartRaffles(CredentialStore.Load);
+        else if (_settings.AutoRaffleIds.Count > 0)
+            _automation.StartRaffles(CredentialStore.Load, _settings.AutoRaffleIds);
         else
             _automation.StopRaffles();
+        RefreshRaffleAutoButtons();
+        RefreshRaffleAutoButtons();
     }
 
     private void ApplyAutomationSettings()
@@ -217,6 +225,10 @@ public partial class MainWindow : Window
         SetPulse(RafflesPulse, snapshot.RafflesActive);
         SetPulse(DashboardFarmPulse, snapshot.FarmActive);
         SetPulse(DashboardRafflePulse, snapshot.RafflesActive);
+        FarmActivityBar.Visibility = snapshot.FarmActive ? Visibility.Visible : Visibility.Collapsed;
+        FarmActivityBar.IsIndeterminate = snapshot.FarmActive;
+        RafflesActivityBar.Visibility = snapshot.RafflesActive ? Visibility.Visible : Visibility.Collapsed;
+        RafflesActivityBar.IsIndeterminate = snapshot.RafflesActive;
 
         var active = (snapshot.FarmActive ? 1 : 0) + (snapshot.RafflesActive ? 1 : 0) + (_telegram.IsMonitoring ? 1 : 0) + (_spamCts is { IsCancellationRequested: false } ? 1 : 0);
         DashboardActiveCount.Text = active.ToString("00");
@@ -406,6 +418,68 @@ public partial class MainWindow : Window
         }
     }
 
+
+    private void ToggleRaffleAuto_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || !int.TryParse(button.Tag?.ToString(), out var id)) return;
+        var selected = _settings.AutoRaffleIds.ToHashSet();
+        var wasGlobal = _settings.RafflesAutoJoin;
+        if (wasGlobal)
+        {
+            selected = Catalog.Lotteries.Select(x => x.Id).Where(x => x != id).ToHashSet();
+            _settings.RafflesAutoJoin = false;
+            RafflesAutoCheck.IsChecked = false;
+        }
+        else if (!selected.Add(id))
+        {
+            selected.Remove(id);
+        }
+
+        _settings.AutoRaffleIds = selected.Order().ToList();
+        _settings.Save();
+        if (_settings.RafflesAutoJoin)
+            _automation.StartRaffles(CredentialStore.Load);
+        else if (_settings.AutoRaffleIds.Count > 0)
+            _automation.StartRaffles(CredentialStore.Load, _settings.AutoRaffleIds);
+        else
+            _automation.StopRaffles();
+
+        RefreshRaffleAutoButton(button);
+        RafflesAutomationStateText.Text = _automation.Snapshot.RafflesActive
+            ? $"Работает · {_automation.Snapshot.RaffleSchedules} расписаний"
+            : "Выключено";
+    }
+
+    private void RaffleAutoButton_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) RefreshRaffleAutoButton(button);
+    }
+
+    private void RefreshRaffleAutoButtons()
+    {
+        foreach (var button in FindButtons(RafflesItems))
+            if (button.Content?.ToString()?.StartsWith("АВТО", StringComparison.Ordinal) == true)
+                RefreshRaffleAutoButton(button);
+    }
+
+    private static IEnumerable<Button> FindButtons(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button button) yield return button;
+            foreach (var nested in FindButtons(child)) yield return nested;
+        }
+    }
+
+    private void RefreshRaffleAutoButton(Button button)
+    {
+        if (!int.TryParse(button.Tag?.ToString(), out var id)) return;
+        var enabled = _settings.RafflesAutoJoin || _settings.AutoRaffleIds.Contains(id);
+        button.Content = enabled ? "АВТО · ВКЛ" : "АВТО · ВЫКЛ";
+        button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(enabled ? "#C5F36A" : "#D8E0E9"));
+    }
+
     private void RafflesRefresh_Click(object sender, RoutedEventArgs e)
     {
         RafflesItems.ItemsSource = null;
@@ -446,7 +520,7 @@ public partial class MainWindow : Window
     private async void TelegramConnect_Click(object sender, RoutedEventArgs e)
     {
         var apiId = int.TryParse(TelegramApiIdBox.Text.Trim(), out var parsed) ? parsed : 0;
-        var apiHash = TelegramApiHashBox.Text.Trim();
+        var apiHash = TelegramApiHashBox.Password.Trim();
         var phone = TelegramPhoneBox.Text.Trim();
         if (apiId <= 0 || string.IsNullOrWhiteSpace(apiHash) || string.IsNullOrWhiteSpace(phone))
         {
@@ -461,7 +535,10 @@ public partial class MainWindow : Window
             _settings.TelegramApiId = apiId;
             _settings.TelegramPhone = phone;
             _settings.TelegramMirror = MirrorBox.SelectedItem?.ToString() ?? Catalog.Mirrors[0];
+            _settings.TelegramScanDays = ParseBounded(TelegramScanDaysBox.Text, 1, 36500, 7);
+            _settings.PromoIntervalSeconds = ParseBounded(TelegramActivationIntervalBox.Text, 1, 86400, 1);
             _settings.Save();
+            PromoIntervalSettingsBox.Text = _settings.PromoIntervalSeconds.ToString();
 
             TelegramStatusText.Text = "Запускаю TDLib и соединяюсь с Telegram…";
             await _telegram.StartAsync(apiId, apiHash, phone, _settings.TelegramMirror,
@@ -499,6 +576,11 @@ public partial class MainWindow : Window
 
     private void TelegramMonitorStart_Click(object sender, RoutedEventArgs e)
     {
+        if (!_telegram.IsReady)
+        {
+            TelegramStatusText.Text = "Сначала подключи Telegram и подтверди авторизацию.";
+            return;
+        }
         _settings.TelegramAutoMonitor = true;
         _settings.Save();
         _telegram.SetMonitoring(true);

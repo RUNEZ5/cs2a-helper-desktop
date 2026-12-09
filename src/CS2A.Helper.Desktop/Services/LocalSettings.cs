@@ -12,6 +12,7 @@ public sealed class LocalSettings
     public bool FarmAutoClaim { get; set; }
     public bool FarmAutoSell { get; set; }
     public bool RafflesAutoJoin { get; set; }
+    public List<int> AutoRaffleIds { get; set; } = [];
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool NotificationsEnabled { get; set; } = true;
