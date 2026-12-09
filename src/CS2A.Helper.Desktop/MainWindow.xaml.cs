@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Button = System.Windows.Controls.Button;
 using TextBox = System.Windows.Controls.TextBox;
@@ -319,6 +320,22 @@ public partial class MainWindow : Window
         indicator.BeginAnimation(UIElement.OpacityProperty, pulse);
     }
 
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2) { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; return; }
+        if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+    }
+
+    private void WindowMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void WindowMaximize_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        WindowMaximizeButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
+    }
+
+    private void WindowClose_Click(object sender, RoutedEventArgs e) => Close();
+
     private void MenuButton_Click(object sender, RoutedEventArgs e)
     {
         var open = NavigationDrawer.Width < 100;
@@ -350,16 +367,18 @@ public partial class MainWindow : Window
 
         selected.Page.Visibility = Visibility.Visible;
         selected.Page.Opacity = 0;
-        var slide = new TranslateTransform(0, 12);
-        selected.Page.RenderTransform = slide;
-        selected.Page.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(230))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
-        slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(280))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
+        var slide = new TranslateTransform(0, 26);
+        var scale = new ScaleTransform(.975, .975);
+        var transform = new TransformGroup();
+        transform.Children.Add(scale);
+        transform.Children.Add(slide);
+        selected.Page.RenderTransformOrigin = new Point(.5, .08);
+        selected.Page.RenderTransform = transform;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        selected.Page.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(430)) { EasingFunction = ease });
+        slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(26, 0, TimeSpan.FromMilliseconds(520)) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(.975, 1, TimeSpan.FromMilliseconds(520)) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(.975, 1, TimeSpan.FromMilliseconds(520)) { EasingFunction = ease });
 
         PageHeading.Text = selected.Title;
         PageSubheading.Text = selected.Subtitle;
@@ -1111,7 +1130,10 @@ public partial class MainWindow : Window
             Opacity = 0
         };
         destination.Children.Insert(0, row);
-        row.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        row.RenderTransform = new TranslateTransform(0, 7);
+        var rowEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+        row.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(340)) { EasingFunction = rowEase });
+        ((TranslateTransform)row.RenderTransform).BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(7, 0, TimeSpan.FromMilliseconds(420)) { EasingFunction = rowEase });
         while (destination.Children.Count > (compact ? 6 : 101))
             destination.Children.RemoveAt(destination.Children.Count - 1);
     }
