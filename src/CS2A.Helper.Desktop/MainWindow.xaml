@@ -20,7 +20,7 @@
  <Border BorderBrush="#293545" BorderThickness="1" Background="#080B10">
   <Grid x:Name="MainRoot" Background="#080D16">
    <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="0"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <ui:StarfieldBackground Grid.ColumnSpan="2" Grid.RowSpan="2" Opacity="0.62"/>
    <Border Grid.Row="0" Grid.ColumnSpan="2" Background="#080D16" BorderBrush="#26384B" BorderThickness="0,0,0,1" shell:WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
     <Grid Margin="18,0,10,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -32,7 +32,7 @@
      </StackPanel>
     </Grid>
    </Border>
-   <Border x:Name="NavigationDrawer" Grid.Row="1" Grid.Column="0" Width="0" Visibility="Visible" Background="#121215" BorderBrush="#34343B" BorderThickness="0,0,1,0" ClipToBounds="True">
+   <Border x:Name="NavigationDrawer" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Width="276" HorizontalAlignment="Left" Visibility="Visible" Background="#121215" BorderBrush="#34343B" BorderThickness="0,0,1,0" ClipToBounds="True" Panel.ZIndex="10"><Border.RenderTransform><TranslateTransform X="-276"/></Border.RenderTransform>
     <Grid Margin="17,22,17,17">
      <Grid.RowDefinitions><RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <StackPanel>
