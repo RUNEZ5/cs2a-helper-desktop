@@ -3,13 +3,13 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  StartupUri="MainWindow.xaml">
  <Application.Resources>
-  <Color x:Key="Ink">#0A0A0C</Color>
-  <Color x:Key="Panel">#171719</Color>
-  <Color x:Key="Panel2">#202023</Color>
-  <Color x:Key="Line">#303035</Color>
+  <Color x:Key="Ink">#0B0B0E</Color>
+  <Color x:Key="Panel">#17171B</Color>
+  <Color x:Key="Panel2">#222228</Color>
+  <Color x:Key="Line">#383840</Color>
   <Color x:Key="Text">#F1F4F7</Color>
   <Color x:Key="Muted">#92929B</Color>
-  <Color x:Key="Lime">#83A9D6</Color>
+  <Color x:Key="Lime">#86B8E8</Color>
   <Color x:Key="Violet">#9C8CFF</Color>
   <SolidColorBrush x:Key="TextBrush" Color="{StaticResource Text}"/>
   <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource Muted}"/>
@@ -25,7 +25,7 @@
    <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style x:Key="PanelBorder" TargetType="Border">
-   <Setter Property="Background" Value="#171719"/><Setter Property="BorderBrush" Value="#303035"/>
+   <Setter Property="Background" Value="#17171B"/><Setter Property="BorderBrush" Value="#383840"/>
    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="7"/>
    <Setter Property="Padding" Value="20"/>
   </Style>
@@ -47,7 +47,7 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="PrimaryButton" TargetType="Button">
-   <Setter Property="Foreground" Value="#F2F4F7"/><Setter Property="Background" Value="#83A9D6"/>
+   <Setter Property="Foreground" Value="#F2F4F7"/><Setter Property="Background" Value="#86B8E8"/>
    <Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="12"/>
    <Setter Property="FontWeight" Value="Bold"/><Setter Property="Padding" Value="17,11"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -73,7 +73,7 @@
      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#2D4058"/><Setter TargetName="Surface" Property="BorderBrush" Value="#617B8C"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#34485F"/><Setter TargetName="Surface" Property="BorderBrush" Value="#6C91B5"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".35"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
@@ -86,7 +86,7 @@
    <Setter Property="Foreground" Value="#F0F4F8"/><Setter Property="Background" Value="#111114"/>
    <Setter Property="BorderBrush" Value="#393941"/><Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Padding" Value="12,10"/><Setter Property="FontSize" Value="12"/>
-   <Setter Property="CaretBrush" Value="#83A9D6"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="CaretBrush" Value="#86B8E8"/><Setter Property="VerticalContentAlignment" Value="Center"/>
    <Setter Property="SelectionBrush" Value="#536F47"/>
   </Style>
   <Style TargetType="CheckBox">
@@ -98,7 +98,7 @@
    <Setter Property="BorderBrush" Value="#344356"/><Setter Property="Padding" Value="10,8"/>
   </Style>
   <Style TargetType="ProgressBar">
-   <Setter Property="Height" Value="4"/><Setter Property="Foreground" Value="#83A9D6"/>
+   <Setter Property="Height" Value="4"/><Setter Property="Foreground" Value="#86B8E8"/>
    <Setter Property="Background" Value="#273444"/><Setter Property="BorderThickness" Value="0"/>
   </Style>
  </Application.Resources>
