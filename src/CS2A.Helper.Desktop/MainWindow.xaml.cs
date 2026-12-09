@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private bool _browserReady;
     private readonly Dictionary<string, WebView2CompositionControl> _browserProfiles = new();
     private readonly HashSet<string> _browserReadyProfiles = new();
+    private readonly HashSet<string> _browserInitializedProfiles = new();
     private WebView2CompositionControl? _activeBrowser;
     private WebView2CompositionControl SiteBrowser => _activeBrowser ?? throw new InvalidOperationException("Встроенный браузер ещё не создан.");
     private bool _updatingProfiles;
@@ -440,7 +441,6 @@ public partial class MainWindow : Window
     private void OpenBrowserLogin_Click(object sender, RoutedEventArgs e)
     {
         ShowPage("Spam");
-        _ = EnsureBrowserAsync();
     }
 
     private void Connect_Click(object sender, RoutedEventArgs e)
@@ -524,9 +524,8 @@ public partial class MainWindow : Window
         if (_updatingProfiles || !MultiAccountEnabled) return;
         var profileId = AccountProfilesBox.SelectedValue?.ToString();
         if (string.IsNullOrWhiteSpace(profileId) || profileId == CredentialStore.GetActiveProfile().Id) return;
-        if (!CredentialStore.SetActiveProfile(profileId)) return;
-
         PauseAccountBoundAutomation();
+        if (!CredentialStore.SetActiveProfile(profileId)) return;
         var profile = CredentialStore.GetActiveProfile();
         var token = CredentialStore.Load();
         TopStatusText.Text = string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён";
@@ -870,13 +869,15 @@ public partial class MainWindow : Window
             var userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", profileId);
             Directory.CreateDirectory(userDataFolder);
-            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
-            await browser.EnsureCoreWebView2Async(environment);
-            browser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
-            browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-            browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            if (!_browserInitializedProfiles.Contains(profileId))
+            {
+                var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
+                await browser.EnsureCoreWebView2Async(environment);
+                browser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
+                browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+                browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
 
-            const string bridge = """
+                const string bridge = """
                 (() => {
                   if (window.AndroidBridge) return;
                   window.AndroidBridge = {
@@ -890,7 +891,9 @@ public partial class MainWindow : Window
             if (!File.Exists(injectionPath))
                 throw new FileNotFoundException("Не найден модуль инъекции чата.", injectionPath);
             var injection = await File.ReadAllTextAsync(injectionPath);
-            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
+                await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
+                _browserInitializedProfiles.Add(profileId);
+            }
 
             var template = ProfileSecretStore.Load(profileId, "chat-template");
             if (!string.IsNullOrWhiteSpace(template))
@@ -1042,7 +1045,7 @@ public partial class MainWindow : Window
             SpamStateText.Text = "Сначала войди на cs2a.run во встроенном браузере.";
             return;
         }
-        var template = LocalSecretStore.Load("chat-template");
+        var template = ProfileSecretStore.Load(CredentialStore.GetActiveProfile().Id, "chat-template");
         if (string.IsNullOrWhiteSpace(template))
         {
             SpamStateText.Text = "Сначала обучи формат: отправь одно сообщение вручную в чате.";
