@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.IO;
 
 namespace CS2A.Helper.Desktop.Services;
 
@@ -241,8 +242,8 @@ public sealed class TelegramMonitorService : IDisposable
             else if ((type == "updateMessageEdited" || type == "updateMessageContent") && ReadLong(update, "chat_id") == _chatId && _monitoring)
             {
                 var messageId = ReadLong(update, "message_id");
-                var message = await SendAsync("getMessage", new { chat_id = _chatId, message_id = messageId }, token);
-                await ProcessMessageAsync(message, false, token);
+                var fetchedMessage = await SendAsync("getMessage", new { chat_id = _chatId, message_id = messageId }, token);
+                await ProcessMessageAsync(fetchedMessage, false, token);
             }
             else if (type == "updateConnectionState")
             {

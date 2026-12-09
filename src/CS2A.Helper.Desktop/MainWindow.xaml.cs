@@ -14,6 +14,8 @@ using ComboBox = System.Windows.Controls.ComboBox;
 using PasswordBox = System.Windows.Controls.PasswordBox;
 using MessageBox = System.Windows.MessageBox;
 using Color = System.Windows.Media.Color;
+using ColorConverter = System.Windows.Media.ColorConverter;
+using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
 using FontFamily = System.Windows.Media.FontFamily;
 using CS2A.Helper.Desktop.Models;
 using CS2A.Helper.Desktop.Services;

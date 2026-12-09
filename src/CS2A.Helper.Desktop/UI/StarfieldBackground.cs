@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
+using Color = System.Windows.Media.Color;
+using Point = System.Windows.Point;
 
 namespace CS2A.Helper.Desktop.UI;
 
