@@ -224,8 +224,8 @@ public sealed class LicenseWindow : Window
         var key = _key.Text.Trim();
         if (key.Length < 12)
         {
-            _status.Text = "Проверь ключ: он должен содержать полный код подписки.";
-            _status.Foreground = Brush("#E5B56E");
+            _activationStatus.Text = "Проверь ключ: он должен содержать полный код подписки.";
+            _activationStatus.Foreground = Brush("#E5B56E");
             return;
         }
 
