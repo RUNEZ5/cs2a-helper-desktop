@@ -1135,7 +1135,8 @@ public partial class MainWindow : Window
         {
             var updater = new GithubUpdater();
             var latest = await updater.CheckAsync();
-            var current = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
+            var rawVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
+            var current = new Version(rawVersion.Major, rawVersion.Minor, Math.Max(0, rawVersion.Build));
             if (latest.Version is null || latest.Url is null || latest.Version <= current) return;
             var answer = MessageBox.Show(this,
                 "Доступна новая версия CS2A Helper: " + latest.Version + ".\nТекущая версия: " + current + ".\n\nСкачать и установить обновление сейчас?",
