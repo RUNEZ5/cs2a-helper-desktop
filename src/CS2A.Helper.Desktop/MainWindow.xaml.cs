@@ -272,23 +272,26 @@ public partial class MainWindow : Window
 
     private void MenuButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.ContextMenu is not null)
+        var open = NavigationDrawer.Width < 100;
+        NavigationDrawer.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(
+            NavigationDrawer.Width, open ? 276 : 0, TimeSpan.FromMilliseconds(260))
         {
-            button.ContextMenu.PlacementTarget = button;
-            button.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-            button.ContextMenu.IsOpen = true;
-        }
-    }
-
-    private void MenuItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem item && item.Tag is string page && _pages.ContainsKey(page))
-            ShowPage(page);
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        _logger.Write("navigation", open ? "Открыто меню разделов" : "Закрыто меню разделов", "info");
     }
 
     private void Navigate_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string key }) ShowPage(key);
+        if (sender is Button { Tag: string key })
+        {
+            ShowPage(key);
+            NavigationDrawer.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(
+                NavigationDrawer.Width, 0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+            });
+        }
     }
 
     private void ShowPage(string key)
@@ -315,8 +318,8 @@ public partial class MainWindow : Window
         foreach (var (name, button) in _navigation)
         {
             var isSelected = name == key;
-            button.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#1B2837" : "#00000000"));
-            button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#C5F36A" : "#A7B2C0"));
+            button.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#26394D" : "#00000000"));
+            button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#A8CCF2" : "#A7B2C0"));
         }
         MainScroll.ScrollToTop();
 
