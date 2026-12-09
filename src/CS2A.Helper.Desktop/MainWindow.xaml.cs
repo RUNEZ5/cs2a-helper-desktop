@@ -341,9 +341,10 @@ public partial class MainWindow : Window
 
     private void MenuButton_Click(object sender, RoutedEventArgs e)
     {
-        var open = NavigationDrawer.Width < 100;
-        NavigationDrawer.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(
-            NavigationDrawer.Width, open ? 276 : 0, TimeSpan.FromMilliseconds(260))
+        var drawerTransform = (TranslateTransform)NavigationDrawer.RenderTransform;
+        var open = drawerTransform.X < -138;
+        drawerTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(
+            drawerTransform.X, open ? 0 : -276, TimeSpan.FromMilliseconds(320))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         });
@@ -355,8 +356,9 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: string key })
         {
             ShowPage(key);
-            NavigationDrawer.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(
-                NavigationDrawer.Width, 0, TimeSpan.FromMilliseconds(220))
+            var drawerTransform = (TranslateTransform)NavigationDrawer.RenderTransform;
+            drawerTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(
+                drawerTransform.X, -276, TimeSpan.FromMilliseconds(260))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
             });
