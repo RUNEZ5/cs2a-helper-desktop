@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CS2A.Updater</AssemblyName>
+    <RootNamespace>CS2A.Updater</RootNamespace>
+    <ApplicationIcon>../CS2A.Helper.Desktop/Assets/cs2a.ico</ApplicationIcon>
+  </PropertyGroup>
+</Project>
