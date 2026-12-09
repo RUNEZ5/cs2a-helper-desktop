@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: desktop-installer-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Windows x64 installer
