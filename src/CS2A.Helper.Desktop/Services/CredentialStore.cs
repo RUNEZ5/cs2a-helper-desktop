@@ -7,6 +7,9 @@ public static class CredentialStore
     public static void Save(string token, string? userId, string? username) =>
         AccountProfileStore.SaveActiveToken(token, userId, username);
 
+    public static AccountProfile Save(string profileId, string token, string? userId, string? username) =>
+        AccountProfileStore.SaveToken(profileId, token, userId, username);
+
     public static string? Load() => AccountProfileStore.LoadActiveToken();
 
     public static void Clear() => AccountProfileStore.ClearActiveToken();
@@ -22,4 +25,7 @@ public static class CredentialStore
 
     public static void UpdateActiveProfile(string? userId, string? username) =>
         AccountProfileStore.UpdateActiveProfile(userId, username);
+
+    public static void UpdateProfile(string profileId, string? userId, string? username) =>
+        AccountProfileStore.UpdateProfile(profileId, userId, username);
 }
