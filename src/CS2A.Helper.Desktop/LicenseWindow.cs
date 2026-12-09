@@ -2,6 +2,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using MediaBrush = System.Windows.Media.Brush;
+using MediaColor = System.Windows.Media.Color;
+using WpfTextBox = System.Windows.Controls.TextBox;
+using WpfButton = System.Windows.Controls.Button;
+using WpfProgressBar = System.Windows.Controls.ProgressBar;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using CS2A.Helper.Desktop.Licensing;
@@ -10,16 +15,16 @@ namespace CS2A.Helper.Desktop;
 
 public sealed class LicenseWindow : Window
 {
-    private static readonly Brush BackgroundBrush = Brush("#080D16");
+    private static readonly MediaBrush BackgroundBrush = Brush("#080D16");
     private static readonly Brush PanelBrush = Brush("#111C2A");
     private static readonly Brush AccentBrush = Brush("#83B8EA");
     private static readonly Brush MutedBrush = Brush("#91A2B5");
     private readonly Grid _checkingView = new();
     private readonly Grid _activationView = new();
-    private readonly TextBox _key = new();
+    private readonly WpfTextBox _key = new();
     private readonly TextBlock _status = new();
-    private readonly Button _activate = new();
-    private readonly ProgressBar _progress = new();
+    private readonly WpfButton _activate = new();
+    private readonly WpfProgressBar _progress = new();
     private bool _opening;
 
     public LicenseWindow()
@@ -267,5 +272,5 @@ public sealed class LicenseWindow : Window
     }
 
     private static SolidColorBrush Brush(string color) => new(ColorFrom(color));
-    private static Color ColorFrom(string color) => (Color)ColorConverter.ConvertFromString(color);
+    private static MediaColor ColorFrom(string color) => (MediaColor)ColorConverter.ConvertFromString(color);
 }
