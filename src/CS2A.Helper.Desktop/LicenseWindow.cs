@@ -266,7 +266,7 @@ public sealed class LicenseWindow : Window
     {
         if (_opening) return;
         _opening = true;
-        var main = new MainWindow(license.MultiAccountEnabled);
+        var main = new MainWindow(license);
         System.Windows.Application.Current.MainWindow = main;
         main.Show();
         Close();

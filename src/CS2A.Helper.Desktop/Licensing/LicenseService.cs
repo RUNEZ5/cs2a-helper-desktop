@@ -45,6 +45,7 @@ public static class LicenseService
             LocalSecretStore.Save("license-last-validated", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
             LocalSecretStore.Save("license-duration-days", result.DurationDays?.ToString() ?? "perpetual");
             LocalSecretStore.Save("license-is-trial", result.IsTrial ? "1" : "0");
+            LocalSecretStore.Save("license-expires-at", result.ExpiresAt?.ToString() ?? "perpetual");
         }
         return result;
     }
@@ -57,7 +58,9 @@ public static class LicenseService
         var raw = LocalSecretStore.Load("license-duration-days");
         int? days = int.TryParse(raw, out var value) ? value : raw == "perpetual" ? null : 0;
         var trial = LocalSecretStore.Load("license-is-trial") == "1";
-        return new(true, DurationDays: days, IsTrial: trial);
+        var expiryRaw = LocalSecretStore.Load("license-expires-at");
+        long? expiresAt = long.TryParse(expiryRaw, out var expiry) ? expiry : null;
+        return new(true, ExpiresAt: expiresAt, DurationDays: days, IsTrial: trial);
     }
 
     public static bool HasOfflineGrace()
