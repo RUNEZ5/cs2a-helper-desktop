@@ -474,6 +474,76 @@ public partial class MainWindow : Window
         AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86B8E8"));
     }
 
+    private void RefreshAccountProfiles()
+    {
+        if (!MultiAccountEnabled) return;
+        var active = CredentialStore.GetActiveProfile();
+        _updatingProfiles = true;
+        try
+        {
+            AccountProfilesBox.ItemsSource = null;
+            AccountProfilesBox.ItemsSource = CredentialStore.GetProfiles();
+            AccountProfilesBox.SelectedValue = active.Id;
+        }
+        finally { _updatingProfiles = false; }
+    }
+
+    private void PauseAccountBoundAutomation()
+    {
+        _automation.StopFarm();
+        _automation.StopRaffles();
+        StopSpamLoop("Автоматизация чата приостановлена при переключении аккаунта");
+        if (_telegram.IsMonitoring) _ = _telegram.StopAsync();
+        UpdateAutomationVisuals(_automation.Snapshot);
+    }
+
+    private void AddAccountProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (!MultiAccountEnabled)
+        {
+            MessageBox.Show(this, "Добавление аккаунтов доступно с подпиской от одного года.", "Мультиаккаунты", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        PauseAccountBoundAutomation();
+        var profile = CredentialStore.CreateProfile();
+        CredentialStore.SetActiveProfile(profile.Id);
+        RefreshAccountProfiles();
+        TopStatusText.Text = "Ожидание авторизации";
+        SidebarAccountText.Text = profile.Username;
+        ConnectionStatusText.Text = "Новый профиль создан. Войди в нужный аккаунт CS2A во встроенном браузере.";
+        AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#788796"));
+        MultiAccountStatusText.Text = $"Активен профиль «{profile.Username}». Его cookies и JWT хранятся отдельно.";
+        _logger.Write("account", $"Создан отдельный профиль: {profile.Username}", "ok");
+        ShowPage("Spam");
+        _ = EnsureBrowserAsync();
+    }
+
+    private void AccountProfilesBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingProfiles || !MultiAccountEnabled) return;
+        var profileId = AccountProfilesBox.SelectedValue?.ToString();
+        if (string.IsNullOrWhiteSpace(profileId) || profileId == CredentialStore.GetActiveProfile().Id) return;
+        if (!CredentialStore.SetActiveProfile(profileId)) return;
+
+        PauseAccountBoundAutomation();
+        var profile = CredentialStore.GetActiveProfile();
+        var token = CredentialStore.Load();
+        TopStatusText.Text = string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён";
+        SidebarAccountText.Text = string.IsNullOrWhiteSpace(profile.Username) ? "Новый аккаунт" : profile.Username;
+        ConnectionStatusText.Text = string.IsNullOrWhiteSpace(token)
+            ? "Войди в CS2A во встроенном браузере этого профиля."
+            : $"Подключён аккаунт {profile.Username}. Сессия загружена из отдельного профиля.";
+        AccountPulse.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+            string.IsNullOrWhiteSpace(token) ? "#788796" : "#86B8E8"));
+        MultiAccountStatusText.Text = $"Активен профиль «{profile.Username}».";
+        _browserReady = false;
+        RefreshAccountProfiles();
+        _logger.Write("account", $"Переключение на профиль: {profile.Username}", "ok");
+        ShowPage("Spam");
+        _ = EnsureBrowserAsync();
+    }
+
     private void Disconnect_Click(object sender, RoutedEventArgs e)
     {
         CredentialStore.Clear();
@@ -948,7 +1018,7 @@ public partial class MainWindow : Window
     {
         await EnsureBrowserAsync();
         if (!_browserReady) return;
-        var template = LocalSecretStore.Load("chat-template");
+        var template = ProfileSecretStore.Load(CredentialStore.GetActiveProfile().Id, "chat-template");
         if (!string.IsNullOrWhiteSpace(template))
         {
             var status = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aStatus()");
