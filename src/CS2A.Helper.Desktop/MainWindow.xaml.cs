@@ -209,7 +209,25 @@ public partial class MainWindow : Window
         TelegramApiHashBox.Password = LocalSecretStore.Load("telegram-api-hash");
         TelegramScanDaysBox.Text = _settings.TelegramScanDays.ToString();
         TelegramActivationIntervalBox.Text = _settings.PromoIntervalSeconds.ToString();
-        var template = ProfileSecretStore.Load(CredentialStore.GetActiveProfile().Id, "chat-template");
+        RefreshChatTemplateStatus();
+    }
+
+    private void RefreshChatTemplateStatus()
+    {
+        var profileId = CredentialStore.GetActiveProfile().Id;
+        var template = ProfileSecretStore.Load(profileId, "chat-template");
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            var legacyTemplate = LocalSecretStore.Load("chat-template");
+            if (!string.IsNullOrWhiteSpace(legacyTemplate))
+            {
+                ProfileSecretStore.Save(profileId, "chat-template", legacyTemplate);
+                LocalSecretStore.Clear("chat-template");
+                template = legacyTemplate;
+                _logger.Write("account", "Перенесён сохранённый шаблон чата в профиль аккаунта", "ok");
+            }
+        }
+
         SpamTemplateBadge.Text = string.IsNullOrWhiteSpace(template) ? "ШАБЛОН НЕ ЗАПИСАН" : "ШАБЛОН СОХРАНЁН ЛОКАЛЬНО";
         SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
             string.IsNullOrWhiteSpace(template) ? "#E3B76E" : "#86B8E8"));
@@ -509,6 +527,7 @@ public partial class MainWindow : Window
         var profile = CredentialStore.CreateProfile();
         CredentialStore.SetActiveProfile(profile.Id);
         RefreshAccountProfiles();
+        RefreshChatTemplateStatus();
         TopStatusText.Text = "Ожидание авторизации";
         SidebarAccountText.Text = profile.Username;
         ConnectionStatusText.Text = "Новый профиль создан. Войди в нужный аккаунт CS2A во встроенном браузере.";
@@ -537,6 +556,7 @@ public partial class MainWindow : Window
         MultiAccountStatusText.Text = $"Активен профиль «{profile.Username}».";
         _browserReady = false;
         RefreshAccountProfiles();
+        RefreshChatTemplateStatus();
         _logger.Write("account", $"Переключение на профиль: {profile.Username}", "ok");
         ShowPage("Spam");
     }
@@ -866,6 +886,7 @@ public partial class MainWindow : Window
 
             var userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", profileId);
+            MigrateLegacyBrowserData(userDataFolder);
             Directory.CreateDirectory(userDataFolder);
             if (!_browserInitializedProfiles.Contains(profileId))
             {
@@ -917,6 +938,28 @@ public partial class MainWindow : Window
             _browserReady = false;
             SpamStateText.Text = $"WebView2 недоступен: {ex.Message}";
             _logger.Write("spam", $"WebView2: {ex.Message}", "bad");
+        }
+    }
+
+    private void MigrateLegacyBrowserData(string targetFolder)
+    {
+        var legacyFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CS2A Helper", "WebView2");
+        if (!Directory.Exists(legacyFolder) || Directory.Exists(targetFolder)) return;
+
+        try
+        {
+            var containsProfileFolders = Directory.EnumerateDirectories(legacyFolder)
+                .Any(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _));
+            if (containsProfileFolders) return;
+
+            if (!Directory.EnumerateFileSystemEntries(legacyFolder).Any()) return;
+            Directory.Move(legacyFolder, targetFolder);
+            _logger.Write("account", "Старая браузерная сессия перенесена в основной профиль", "ok");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Write("account", $"Не удалось перенести старую браузерную сессию: {ex.Message}", "warning");
         }
     }
 
