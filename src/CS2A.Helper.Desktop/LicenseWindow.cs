@@ -2,14 +2,16 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using CS2A.Helper.Desktop.Licensing;
+using WpfTextBox = System.Windows.Controls.TextBox;
+using WpfButton = System.Windows.Controls.Button;
 
 namespace CS2A.Helper.Desktop;
 
 public sealed class LicenseWindow : Window
 {
-    private readonly TextBox _key = new();
+    private readonly WpfTextBox _key = new();
     private readonly TextBlock _status = new();
-    private readonly Button _activate = new();
+    private readonly WpfButton _activate = new();
     private bool _opening;
 
     public LicenseWindow()
