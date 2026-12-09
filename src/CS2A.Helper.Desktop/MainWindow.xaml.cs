@@ -48,8 +48,11 @@ public partial class MainWindow : Window
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
 
-    public MainWindow()
+    public bool MultiAccountEnabled { get; }
+
+    public MainWindow(bool multiAccountEnabled = false)
     {
+        MultiAccountEnabled = multiAccountEnabled;
         InitializeComponent();
 
         _promo = new PromoActivationService(_api, _logger);
