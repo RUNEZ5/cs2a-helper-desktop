@@ -87,7 +87,7 @@
    <Setter Property="BorderBrush" Value="#393941"/><Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Padding" Value="12,10"/><Setter Property="FontSize" Value="12"/>
    <Setter Property="CaretBrush" Value="#86B8E8"/><Setter Property="VerticalContentAlignment" Value="Center"/>
-   <Setter Property="SelectionBrush" Value="#536F47"/>
+   <Setter Property="SelectionBrush" Value="#3E5F7C"/>
   </Style>
   <Style TargetType="CheckBox">
    <Setter Property="Foreground" Value="#CAD3DE"/><Setter Property="FontSize" Value="12"/>
