@@ -1,0 +1,44 @@
+name: Build Windows desktop app
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build WPF app (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj
+      - name: Build
+        run: dotnet build src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --no-restore
+      - name: Publish self-contained EXE
+        run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CS2A-Helper-Desktop-win-x64
+          path: publish/CS2A.Helper.Desktop.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CS2A Helper Desktop
+          generate_release_notes: true
+          files: publish/CS2A.Helper.Desktop.exe
