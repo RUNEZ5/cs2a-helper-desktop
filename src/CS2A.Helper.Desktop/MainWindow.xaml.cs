@@ -765,7 +765,8 @@ public partial class MainWindow : Window
         if (_browserReady) return;
         try
         {
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CS2A Helper", "WebView2");
+            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CS2A Helper", "WebView2", CredentialStore.GetActiveProfile().Id);
             Directory.CreateDirectory(profile);
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile);
             await SiteBrowser.EnsureCoreWebView2Async(environment);
@@ -843,8 +844,9 @@ public partial class MainWindow : Window
                     var token = payload.RootElement.TryGetProperty("token", out var tokenValue) ? tokenValue.GetString() : "";
                     if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
                     {
-                        CredentialStore.Save(token);
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
+                        var userId = payload.RootElement.TryGetProperty("userId", out var userIdValue) ? userIdValue.GetString() : "";
+                        CredentialStore.Save(token, userId, username);
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
                             ? "JWT найден во встроенном браузере и зашифрован локально."
                             : $"Подключён аккаунт {username}. JWT зашифрован локально.");
@@ -859,6 +861,8 @@ public partial class MainWindow : Window
                     break;
                 case "profile":
                     var name = payload.RootElement.TryGetProperty("username", out var n) ? n.GetString() : "";
+                    var userId = payload.RootElement.TryGetProperty("userId", out var id) ? id.GetString() : "";
+                    CredentialStore.UpdateActiveProfile(userId, name);
                     if (!string.IsNullOrWhiteSpace(name)) _logger.Write("account", $"Профиль CS2A: {name}", "ok");
                     break;
                 case "warn":
