@@ -1305,6 +1305,7 @@ public partial class MainWindow : Window
             {
                 FileName = Path.Combine(updaterCopy, "CS2A.Updater.exe"),
                 UseShellExecute = true,
+                Verb = "runas",
                 WorkingDirectory = updaterCopy
             };
             updaterProcess.ArgumentList.Add(Environment.ProcessId.ToString());
