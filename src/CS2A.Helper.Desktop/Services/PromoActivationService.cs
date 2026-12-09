@@ -63,6 +63,32 @@ public sealed class PromoActivationService
         finally { _queue.Release(); }
     }
 
+
+    public bool WasAttempted(string code, string jwt)
+    {
+        try
+        {
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(jwt))).ToLowerInvariant();
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CS2A Helper", "promo-history");
+            var path = Path.Combine(folder, hash + ".jsonl");
+            if (!File.Exists(path)) return false;
+            foreach (var line in File.ReadLines(path, Encoding.UTF8))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    using var item = JsonDocument.Parse(line);
+                    if (item.RootElement.TryGetProperty("code", out var value) &&
+                        string.Equals(value.ToString(), code, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch (JsonException) { }
+            }
+        }
+        catch (IOException) { }
+        return false;
+    }
+
     private static JsonDocument? TryJson(string value) { try { return JsonDocument.Parse(value); } catch (JsonException) { return null; } }
     private static string ReadString(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value.ToString() : "";
