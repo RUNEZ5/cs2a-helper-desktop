@@ -15,12 +15,16 @@ public partial class MainWindow : Window
     private readonly AppLogger _logger = new();
     private readonly Cs2aApiClient _api = new();
     private PromoActivationService _promo = null!;
+    private FarmService _farmService = null!;
+    private RaffleService _raffleService = null!;
     private readonly Dictionary<string, (StackPanel Page, string Title, string Subtitle)> _pages;
 
     public MainWindow()
     {
         InitializeComponent();
         _promo = new PromoActivationService(_api, _logger);
+        _farmService = new FarmService(_api, _logger);
+        _raffleService = new RaffleService(_api, _logger);
         _pages = new()
         {
             ["Dashboard"] = (DashboardPage, "Обзор", "Всё управление CS2A Helper — в одном окне"),
@@ -154,16 +158,65 @@ public partial class MainWindow : Window
         finally { PromoActivateButton.IsEnabled = true; }
     }
 
-    private void FarmCheck_Click(object sender, RoutedEventArgs e)
+    private async void FarmCheck_Click(object sender, RoutedEventArgs e)
     {
-        FarmStatusText.Text = "API фермы ещё переносится. Пока запросы не отправляются.";
-        _logger.Write("farm", "Запрошена проверка фермы; интеграция ещё не подключена", "info");
+        var jwt = CredentialStore.Load();
+        if (string.IsNullOrWhiteSpace(jwt))
+        {
+            FarmStatusText.Text = "Сначала подключи аккаунт CS2A.";
+            ShowPage("Account");
+            return;
+        }
+
+        FarmStatusText.Text = "Проверяю состояние фермы и ежедневное яйцо…";
+        try
+        {
+            var result = await _farmService.ClaimOpenDailyEggAsync(jwt, FarmAutoSellCheck.IsChecked == true);
+            FarmStatusText.Text = result.Message;
+            FooterStatusText.Text = result.Success ? "Ферма: действие завершено" : "Ферма: проверь результат";
+        }
+        catch (Exception ex)
+        {
+            FarmStatusText.Text = $"Ошибка: {ex.Message}";
+            _logger.Write("farm", ex.Message, "bad");
+        }
     }
     private void RafflesRefresh_Click(object sender, RoutedEventArgs e)
     {
         RafflesItems.ItemsSource = null;
         RafflesItems.ItemsSource = Catalog.Lotteries;
+        RafflesStatusText.Text = $"Показан локальный каталог: {Catalog.Lotteries.Length} розыгрышей. Автоматическое расписание ещё переносится.";
         FooterStatusText.Text = $"Локальный каталог: {Catalog.Lotteries.Length} розыгрышей";
+    }
+
+    private async void JoinRaffle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || !int.TryParse(button.Tag?.ToString(), out var id)) return;
+        var jwt = CredentialStore.Load();
+        if (string.IsNullOrWhiteSpace(jwt))
+        {
+            RafflesStatusText.Text = "Сначала подключи аккаунт CS2A.";
+            ShowPage("Account");
+            return;
+        }
+
+        var lottery = Catalog.Lotteries.FirstOrDefault(x => x.Id == id);
+        if (lottery is null) return;
+
+        button.IsEnabled = false;
+        RafflesStatusText.Text = $"Отправляю заявку: {lottery.Name}…";
+        try
+        {
+            var result = await _raffleService.JoinAsync(lottery, jwt);
+            RafflesStatusText.Text = $"{lottery.Name}: {result.Message}";
+            FooterStatusText.Text = result.Success ? "Заявка на розыгрыш отправлена" : "Не удалось участвовать";
+        }
+        catch (Exception ex)
+        {
+            RafflesStatusText.Text = $"Ошибка: {ex.Message}";
+            _logger.Write("raffles", ex.Message, "bad");
+        }
+        finally { button.IsEnabled = true; }
     }
     private void TelegramNotice_Click(object sender, RoutedEventArgs e) =>
         MessageBox.Show(this, "Telegram-мониторинг будет перенесён отдельным модулем. Сейчас приложение не создаёт Telegram-сессию и не запрашивает API ID/Hash.", "Telegram", MessageBoxButton.OK, MessageBoxImage.Information);
