@@ -22,7 +22,7 @@ public sealed class GithubUpdater
         var tag = doc.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v');
         if (!Version.TryParse(tag, out var latest)) return (null, null);
         foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
-            if (string.Equals(asset.GetProperty("name").GetString(), "CS2A-Helper-Setup.exe", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(asset.GetProperty("name").GetString(), "CS2A-Helper-Desktop-Update.zip", StringComparison.OrdinalIgnoreCase))
                 return (latest, asset.GetProperty("browser_download_url").GetString());
         return (latest, null);
     }
