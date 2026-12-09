@@ -15,8 +15,8 @@
  </Window.Triggers>
  <Border BorderBrush="#293545" BorderThickness="1" Background="#080B10">
   <Grid Background="Transparent">
-   <ui:StarfieldBackground Grid.ColumnSpan="2" Opacity="0.88"/>
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <ui:StarfieldBackground Grid.ColumnSpan="2" Opacity="0.88"/>
    <Border x:Name="NavigationDrawer" Grid.Column="0" Width="0" Visibility="Visible" Background="#121215" BorderBrush="#34343B" BorderThickness="0,0,1,0" ClipToBounds="True">
     <Grid Margin="17,22,17,17">
      <Grid.RowDefinitions><RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
