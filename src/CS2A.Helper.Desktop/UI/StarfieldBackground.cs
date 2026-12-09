@@ -9,6 +9,8 @@ public sealed class StarfieldBackground : FrameworkElement
     private readonly (double X, double Y, double R, double Phase, byte A)[] _stars;
     private readonly SolidColorBrush[] _brushes = new SolidColorBrush[256];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly LinearGradientBrush _background;
+    private readonly RadialGradientBrush _glow;
     private TimeSpan _lastFrame;
     private double _phase;
     private bool _rendering;
@@ -24,6 +26,13 @@ public sealed class StarfieldBackground : FrameworkElement
                 random.NextDouble() * Math.PI * 2,
                 (byte)(48 + random.Next(150))))
             .ToArray();
+
+        _background = new LinearGradientBrush(Color.FromRgb(8, 8, 11), Color.FromRgb(18, 19, 25), 72);
+        _background.Freeze();
+        _glow = new RadialGradientBrush();
+        _glow.GradientStops.Add(new GradientStop(Color.FromArgb(34, 91, 137, 190), 0));
+        _glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, 45, 70, 105), 1));
+        _glow.Freeze();
 
         for (var alpha = 0; alpha < _brushes.Length; alpha++)
         {
@@ -74,16 +83,8 @@ public sealed class StarfieldBackground : FrameworkElement
         var rect = new Rect(RenderSize);
         if (rect.Width <= 0 || rect.Height <= 0) return;
 
-        var background = new LinearGradientBrush(
-            Color.FromRgb(8, 8, 11), Color.FromRgb(18, 19, 25), 72);
-        background.Freeze();
-        dc.DrawRectangle(background, null, rect);
-
-        var glow = new RadialGradientBrush();
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(34, 91, 137, 190), 0));
-        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, 45, 70, 105), 1));
-        glow.Freeze();
-        dc.DrawEllipse(glow, null,
+        dc.DrawRectangle(_background, null, rect);
+        dc.DrawEllipse(_glow, null,
             new Point(rect.Width * .78, rect.Height * .12),
             rect.Width * .48, rect.Height * .43);
 
