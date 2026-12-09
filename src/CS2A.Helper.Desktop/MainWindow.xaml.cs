@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly TelegramMonitorService _telegram;
     private readonly Dictionary<string, (StackPanel Page, string Title, string Subtitle)> _pages;
     private readonly Dictionary<string, Button> _navigation;
+    private readonly Dictionary<string, StackPanel> _sectionLogPanels = new();
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _spamPending = new();
     private CancellationTokenSource? _spamCts;
@@ -70,6 +71,7 @@ public partial class MainWindow : Window
             ["Raffles"] = NavRaffles, ["Spam"] = NavSpam, ["Account"] = NavAccount,
             ["Settings"] = NavSettings, ["Logs"] = NavLogs
         };
+        AttachSectionLogWidgets();
 
         MirrorBox.ItemsSource = Catalog.Mirrors;
         MirrorBox.SelectedItem = _settings.TelegramMirror;
@@ -960,6 +962,42 @@ public partial class MainWindow : Window
         FooterStatusText.Text = "Журнал очищен";
     }
 
+
+    private void AttachSectionLogWidgets()
+    {
+        AddSectionLogWidget("Promo", PromoPage);
+        AddSectionLogWidget("Farm", FarmPage);
+        AddSectionLogWidget("Raffles", RafflesPage);
+        AddSectionLogWidget("Spam", SpamPage);
+        AddSectionLogWidget("Account", AccountPage);
+        AddSectionLogWidget("Settings", SettingsPage);
+    }
+
+    private void AddSectionLogWidget(string key, StackPanel page)
+    {
+        var entries = new StackPanel();
+        _sectionLogPanels[key] = entries;
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock { Text = "ПОСЛЕДНИЕ СОБЫТИЯ", Foreground = new SolidColorBrush(Color.FromRgb(132, 169, 214)), FontSize = 10, FontWeight = FontWeights.Bold });
+        panel.Children.Add(entries);
+        entries.Children.Add(new TextBlock { Text = "События этого раздела появятся здесь.", Foreground = new SolidColorBrush(Color.FromRgb(130, 136, 146)), FontSize = 11, Margin = new Thickness(0, 9, 0, 0) });
+        page.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(22, 22, 25)), BorderBrush = new SolidColorBrush(Color.FromRgb(49, 49, 55)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(18), Margin = new Thickness(0, 16, 0, 0), Child = panel });
+    }
+
+    private static string? SectionForModule(string module)
+    {
+        return module.ToLowerInvariant() switch
+        {
+            "promo" or "telegram" => "Promo",
+            "farm" => "Farm",
+            "raffle" or "raffles" => "Raffles",
+            "spam" or "chat" => "Spam",
+            "account" => "Account",
+            "settings" or "updater" or "desktop" => "Settings",
+            _ => null
+        };
+    }
+
     private void Logger_EntryAdded(object? sender, LogEntry entry)
     {
         if (!Dispatcher.CheckAccess())
@@ -969,6 +1007,8 @@ public partial class MainWindow : Window
         }
         AddLogRow(LogEntries, entry, false);
         AddLogRow(DashboardActivity, entry, true);
+        var section = SectionForModule(entry.Module);
+        if (section is not null && _sectionLogPanels.TryGetValue(section, out var panel)) AddLogRow(panel, entry, true);
     }
 
     private static void AddLogRow(StackPanel destination, LogEntry entry, bool compact)
@@ -991,7 +1031,7 @@ public partial class MainWindow : Window
         var module = new TextBlock
         {
             Text = entry.Module.ToUpperInvariant(),
-            Foreground = new SolidColorBrush(Color.FromRgb(197, 243, 106)),
+            Foreground = new SolidColorBrush(Color.FromRgb(132, 169, 214)),
             FontSize = 9,
             FontWeight = FontWeights.Bold,
             VerticalAlignment = VerticalAlignment.Center
