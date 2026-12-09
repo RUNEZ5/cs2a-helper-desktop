@@ -338,7 +338,7 @@
             <TextBlock Text="CS2A.RU · ВСТРОЕННЫЙ БРАУЗЕР" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
             <Button DockPanel.Dock="Right" Content="ОБНОВИТЬ" Style="{StaticResource SecondaryButton}" Padding="9,5" Click="BrowserReload_Click"/>
            </DockPanel>
-           <wv2:WebView2CompositionControl x:Name="SiteBrowser" Grid.Row="1" DefaultBackgroundColor="#0B1119"/>
+           <Grid x:Name="SiteBrowserHost" Grid.Row="1"/>
           </Grid>
          </Border>
          <Border Grid.Column="1" Style="{StaticResource PanelBorder}" Margin="8,0,0,0">
@@ -370,6 +370,16 @@
           <TextBlock Text="ПОДПИСКА" Style="{StaticResource Eyebrow}"/>
           <TextBlock x:Name="SubscriptionInfoText" Text="Проверяем подписку…" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,7,0,15"/>
           <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
+          <TextBlock Text="АККАУНТЫ CS2A" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="У каждого профиля отдельный токен и отдельная сессия встроенного браузера." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,10"/>
+          <ComboBox x:Name="AccountsList" Height="38" Padding="9,5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName"/>
+          <StackPanel Orientation="Horizontal" Margin="0,9,0,15">
+           <Button Content="СДЕЛАТЬ АКТИВНЫМ" Style="{StaticResource PrimaryButton}" Click="AccountSwitch_Click"/>
+           <Button Content="УДАЛИТЬ ПРОФИЛЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="AccountRemove_Click"/>
+          </StackPanel>
+          <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
+          <TextBlock Text="ДОБАВИТЬ АККАУНТ" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="Войди во встроенном браузере или вставь JWT ниже. Новый профиль сохранится отдельно." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
           <TextBlock Text="Токен хранится только на этом устройстве и шифруется Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBox x:Name="JwtTokenBox" Style="{StaticResource FieldBox}" MinHeight="43"/>
