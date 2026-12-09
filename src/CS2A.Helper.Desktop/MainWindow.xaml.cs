@@ -1262,11 +1262,46 @@ public partial class MainWindow : Window
             }
             var answer = MessageBox.Show(this, $"Доступна новая версия CS2A Helper: {latest.Version}.\nТекущая версия: {current}.\n\nСкачать и установить обновление сейчас?", "Доступно обновление", MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (answer != MessageBoxResult.Yes) return;
-            FooterStatusText.Text = "Загрузка обновления...";
-            _logger.Write("updater", $"Загрузка версии {latest.Version}", "info");
-            var installerPath = await updater.DownloadAsync(latest.Url);
-            Process.Start(new ProcessStartInfo { FileName = installerPath, Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART", UseShellExecute = true, Verb = "runas" });
-            await Task.Delay(700);
+            FooterStatusText.Text = "Загрузка обновления в фоне...";
+            _logger.Write("updater", $"Загрузка пакета версии {latest.Version}", "info");
+            var archivePath = await updater.DownloadAsync(latest.Url);
+            var updaterScript = Path.Combine(AppContext.BaseDirectory, "update-in-place.ps1");
+            var executablePath = Environment.ProcessPath
+                ?? Process.GetCurrentProcess().MainModule?.FileName
+                ?? throw new InvalidOperationException("Не удалось определить путь к приложению.");
+            var installDirectory = Path.GetDirectoryName(executablePath)
+                ?? throw new InvalidOperationException("Не удалось определить папку приложения.");
+
+            if (!File.Exists(updaterScript))
+                throw new FileNotFoundException("Не найден встроенный модуль установки обновления.", updaterScript);
+
+            var updaterProcess = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            updaterProcess.ArgumentList.Add("-NoProfile");
+            updaterProcess.ArgumentList.Add("-ExecutionPolicy");
+            updaterProcess.ArgumentList.Add("Bypass");
+            updaterProcess.ArgumentList.Add("-File");
+            updaterProcess.ArgumentList.Add(updaterScript);
+            updaterProcess.ArgumentList.Add("-TargetPid");
+            updaterProcess.ArgumentList.Add(Environment.ProcessId.ToString());
+            updaterProcess.ArgumentList.Add("-ArchivePath");
+            updaterProcess.ArgumentList.Add(archivePath);
+            updaterProcess.ArgumentList.Add("-InstallDirectory");
+            updaterProcess.ArgumentList.Add(installDirectory);
+            updaterProcess.ArgumentList.Add("-ExecutablePath");
+            updaterProcess.ArgumentList.Add(executablePath);
+
+            if (Process.Start(updaterProcess) is null)
+                throw new InvalidOperationException("Не удалось запустить модуль обновления.");
+
+            _logger.Write("updater", "Пакет загружен. Приложение закроется и автоматически запустится после замены файлов.", "ok");
+            FooterStatusText.Text = "Установка обновления...";
+            await Task.Delay(350);
             System.Windows.Application.Current.Shutdown();
         }
         catch (Exception ex)
