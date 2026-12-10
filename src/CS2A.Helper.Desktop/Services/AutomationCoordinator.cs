@@ -171,7 +171,8 @@ public sealed class AutomationCoordinator : IDisposable
                     var jwt = jwtProvider();
                     if (string.IsNullOrWhiteSpace(jwt))
                     {
-                        _logger.Write("raffles", $"{lottery.Name}: запуск пропущен — аккаунт не подключён", "warning");
+                        _logger.Write("raffles", $"{lottery.Name}: запуск пропущен — аккаунт не подключён; повтор через 5 минут", "warning");
+                        nextDelay = TimeSpan.FromMinutes(5);
                     }
                     else
                     {
@@ -179,7 +180,9 @@ public sealed class AutomationCoordinator : IDisposable
                         try
                         {
                             _logger.Write("raffles", $"Плановое участие: {lottery.Name}", "info");
-                            await _raffles.JoinAsync(lottery, jwt, token);
+                            var result = await _raffles.JoinAsync(lottery, jwt, token);
+                            if (result.Retryable)
+                                nextDelay = TimeSpan.FromMinutes(5);
                             await Task.Delay(TimeSpan.FromMilliseconds(500), token);
                         }
                         finally
