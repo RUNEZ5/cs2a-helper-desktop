@@ -427,6 +427,7 @@ public partial class MainWindow : Window
         MainScroll.ScrollToTop();
 
         if (key == "Spam") _ = EnsureBrowserAsync();
+        if (key == "Account") JwtTokenBox.Text = CredentialStore.Load() ?? "";
         if (key == "Accounts") RefreshAccountsList();
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
             TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
@@ -507,6 +508,7 @@ public partial class MainWindow : Window
         StopAccountBoundAutomation();
         ResetBrowserForAccount();
         CredentialStore.Clear();
+        JwtTokenBox.Clear();
         RefreshAccountsList();
         TopStatusText.Text = "Ожидание авторизации";
         SidebarAccountText.Text = "Не авторизован";
