@@ -41,7 +41,9 @@ public static class LicenseService
     {
         var token = LocalSecretStore.Load("license-token");
         if (string.IsNullOrWhiteSpace(token)) return new(false, "Лицензия ещё не активирована.");
-        var result = await SendAsync("/api/validate", new { token, deviceId = DeviceId }, cancellationToken);
+        var jwt = CredentialStore.Load();
+        var userId = string.IsNullOrWhiteSpace(jwt) ? null : ReadAccountIdentity(jwt).UserId;
+        var result = await SendAsync("/api/validate", new { token, deviceId = DeviceId, userId }, cancellationToken);
         if (result.Valid)
         {
             LocalSecretStore.Save("license-last-validated", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
@@ -84,6 +86,7 @@ public static class LicenseService
             {
                 "user_banned" => "Этот аккаунт CS2A заблокирован администратором.",
                 "license_multi_account_not_allowed" => "Для этого ключа доступен только один аккаунт CS2A. Несколько аккаунтов открываются на годовом и бессрочном тарифе.",
+                "license_already_linked_to_another_account" => "Текущий сервер лицензий ещё не поддерживает несколько аккаунтов на одной активации. Локальные профили сохранены, но серверную привязку второго аккаунта нужно обновить.",
                 "license_invalid" => "Лицензия недействительна, отозвана или привязана к другому устройству.",
                 "invalid_jwt" => "JWT CS2A недействителен или устарел. Войди в аккаунт заново.",
                 "invalid_device" => "Не удалось подтвердить это устройство.",
@@ -190,6 +193,7 @@ public static class LicenseService
                 "invalid_key" => "Проверьте правильность введённого ключа.",
                 "invalid_device" => "Не удалось определить устройство. Перезапустите приложение.",
                 "invalid_token" or "license_invalid" => "Лицензия недействительна или отозвана.",
+                "user_banned" => "Этот аккаунт CS2A заблокирован администратором.",
                 _ => "Сервер отклонил запрос: " + (error ?? "HTTP " + (int)response.StatusCode)
             });
         }

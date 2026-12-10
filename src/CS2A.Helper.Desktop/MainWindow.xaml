@@ -57,8 +57,9 @@
       <Border Height="1" Background="#2A3745" Margin="8,17,8,17"/>
       <TextBlock Text="УПРАВЛЕНИЕ" Style="{StaticResource Eyebrow}" Margin="12,0,0,12"/>
       <Button x:Name="NavAccount" Content="06   Аккаунт" Tag="Account" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
-      <Button x:Name="NavSettings" Content="07   Настройки" Tag="Settings" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
-      <Button x:Name="NavLogs" Content="08   Журнал событий" Tag="Logs" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
+      <Button x:Name="NavAccounts" Content="07   Аккаунты" Tag="Accounts" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
+      <Button x:Name="NavSettings" Content="08   Настройки" Tag="Settings" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
+      <Button x:Name="NavLogs" Content="09   Журнал событий" Tag="Logs" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
      </StackPanel>
      <StackPanel Grid.Row="2">
       <Border Height="1" Background="#2A3745" Margin="0,0,0,14"/>
@@ -363,26 +364,16 @@
        </StackPanel>
 
        <StackPanel x:Name="AccountPage" Visibility="Collapsed">
-        <TextBlock Text="АККАУНТ / ЛОКАЛЬНАЯ СЕССИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
-        <TextBlock Text="Подключение CS2A" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
+        <TextBlock Text="АККАУНТ / ЛИЦЕНЗИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
+        <TextBlock Text="Подписка и подключение" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
           <TextBlock Text="ПОДПИСКА" Style="{StaticResource Eyebrow}"/>
           <TextBlock x:Name="SubscriptionInfoText" Text="Проверяем подписку…" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,7,0,15"/>
           <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
-          <TextBlock Text="АККАУНТЫ CS2A" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="У каждого профиля отдельный токен и отдельная сессия встроенного браузера." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,10"/>
-          <ComboBox x:Name="AccountsList" Height="38" Padding="9,5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName"/>
-          <StackPanel Orientation="Horizontal" Margin="0,9,0,15">
-           <Button Content="ДОБАВИТЬ" Style="{StaticResource PrimaryButton}" Click="AccountAdd_Click"/>
-           <Button Content="ПЕРЕКЛЮЧИТЬ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountSwitch_Click"/>
-           <Button Content="УДАЛИТЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="AccountRemove_Click"/>
-          </StackPanel>
-          <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
-          <TextBlock Text="ДОБАВИТЬ АККАУНТ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Войди во встроенном браузере или вставь JWT ниже. Новый профиль сохранится отдельно." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
+          <TextBlock Text="ТЕКУЩИЙ АККАУНТ CS2A" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="Подключи аккаунт через встроенный браузер или вставь JWT вручную. Токен будет зашифрован Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Токен хранится только на этом устройстве и шифруется Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBox x:Name="JwtTokenBox" Style="{StaticResource FieldBox}" MinHeight="43"/>
           <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
            <Button Content="СОХРАНИТЬ ТОКЕН" Style="{StaticResource PrimaryButton}" Click="Connect_Click"/>
@@ -390,6 +381,26 @@
           </StackPanel>
           <TextBlock x:Name="ConnectionStatusText" Text="Аккаунт не подключён." FontSize="11" Foreground="#94A1AF" Margin="0,16,0,0"/>
           <Button Content="ОТКРЫТЬ САЙТ ВО ВСТРОЕННОМ БРАУЗЕРЕ" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,17,0,0" Click="OpenBrowserLogin_Click"/>
+         </StackPanel>
+        </Border>
+       </StackPanel>
+
+       <StackPanel x:Name="AccountsPage" Visibility="Collapsed">
+        <TextBlock Text="АККАУНТЫ / ПРОФИЛИ CS2A" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
+        <TextBlock Text="Переключение аккаунтов" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
+        <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
+         <StackPanel>
+          <TextBlock Text="СОХРАНЁННЫЕ ПРОФИЛИ" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="У каждого профиля отдельный JWT, cookies и сессия встроенного браузера. При переключении автоматизации текущего профиля останавливаются." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,12"/>
+          <ComboBox x:Name="AccountsList" Height="40" Padding="9,5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName"/>
+          <StackPanel Orientation="Horizontal" Margin="0,10,0,15">
+           <Button Content="ДОБАВИТЬ ПРОФИЛЬ" Style="{StaticResource PrimaryButton}" Click="AccountAdd_Click"/>
+           <Button Content="ПЕРЕКЛЮЧИТЬ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountSwitch_Click"/>
+           <Button Content="УДАЛИТЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="AccountRemove_Click"/>
+          </StackPanel>
+          <Border Height="1" Background="#293545" Margin="0,0,0,13"/>
+          <TextBlock Text="ОГРАНИЧЕНИЯ ПОДПИСКИ" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="Несколько аккаунтов доступны только при сроке лицензии от 365 дней или на бессрочном тарифе. Короткие подписки и пробный период поддерживают один аккаунт." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,0" TextWrapping="Wrap"/>
          </StackPanel>
         </Border>
        </StackPanel>

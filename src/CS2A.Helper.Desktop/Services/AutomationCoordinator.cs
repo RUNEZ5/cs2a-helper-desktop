@@ -88,13 +88,14 @@ public sealed class AutomationCoordinator : IDisposable
         {
             _raffleCts = cts;
             _raffleNext.Clear();
-            foreach (var item in selected)
-                _raffleNext[item.Id] = DateTimeOffset.UtcNow.AddMinutes(item.CycleMinutes).AddSeconds(10);
+            var startAt = DateTimeOffset.UtcNow;
+            for (var i = 0; i < selected.Length; i++)
+                _raffleNext[selected[i].Id] = startAt.AddSeconds(i * 3);
         }
         _logger.Write("raffles", $"Автоучастие включено · запущено {selected.Length} расписаний", "ok");
         Publish();
         var tasks = selected.Select((item, index) =>
-            RaffleLoopAsync(item, jwtProvider, TimeSpan.FromSeconds(index * 3), cts.Token)).ToArray();
+            RaffleLoopAsync(item, jwtProvider, TimeSpan.FromSeconds(index * 3), cts)).ToArray();
         _ = Task.WhenAll(tasks).ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
     }
 
@@ -153,41 +154,76 @@ public sealed class AutomationCoordinator : IDisposable
         }
     }
 
-    private async Task RaffleLoopAsync(Lottery lottery, Func<string?> jwtProvider, TimeSpan stagger, CancellationToken token)
+    private async Task RaffleLoopAsync(Lottery lottery, Func<string?> jwtProvider, TimeSpan stagger, CancellationTokenSource source)
     {
+        var token = source.Token;
         try
         {
-            var firstDelay = TimeSpan.FromMinutes(lottery.CycleMinutes).Add(TimeSpan.FromSeconds(10)) + stagger;
-            await Task.Delay(firstDelay, token);
+            // Catch up immediately after enabling; stagger requests to avoid a burst.
+            if (stagger > TimeSpan.Zero)
+                await Task.Delay(stagger, token);
+
             while (!token.IsCancellationRequested)
             {
-                var jwt = jwtProvider();
-                if (string.IsNullOrWhiteSpace(jwt))
+                var nextDelay = TimeSpan.FromMinutes(Math.Max(1, lottery.CycleMinutes));
+                try
                 {
-                    _logger.Write("raffles", $"{lottery.Name}: запуск пропущен — аккаунт не подключён", "warning");
-                }
-                else
-                {
-                    await _raffleQueue.WaitAsync(token);
-                    try
+                    var jwt = jwtProvider();
+                    if (string.IsNullOrWhiteSpace(jwt))
                     {
-                        _logger.Write("raffles", $"Плановое участие: {lottery.Name}", "info");
-                        await _raffles.JoinAsync(lottery, jwt, token);
-                        await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+                        _logger.Write("raffles", $"{lottery.Name}: запуск пропущен — аккаунт не подключён; повтор через 5 минут", "warning");
+                        nextDelay = TimeSpan.FromMinutes(5);
                     }
-                    finally { _raffleQueue.Release(); }
+                    else
+                    {
+                        await _raffleQueue.WaitAsync(token);
+                        try
+                        {
+                            _logger.Write("raffles", $"Плановое участие: {lottery.Name}", "info");
+                            var result = await _raffles.JoinAsync(lottery, jwt, token);
+                            if (result.Retryable)
+                                nextDelay = TimeSpan.FromMinutes(5);
+                            await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+                        }
+                        finally
+                        {
+                            _raffleQueue.Release();
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // A single transient failure must not permanently kill this raffle's schedule.
+                    _logger.Write("raffles", $"{lottery.Name}: временный сбой, повтор через несколько минут: {ex.Message}", "bad");
+                    nextDelay = TimeSpan.FromMinutes(Math.Min(5, Math.Max(1, lottery.CycleMinutes)));
                 }
 
-                lock (_sync) _raffleNext[lottery.Id] = DateTimeOffset.UtcNow.AddMinutes(lottery.CycleMinutes);
+                lock (_sync)
+                {
+                    if (ReferenceEquals(_raffleCts, source))
+                        _raffleNext[lottery.Id] = DateTimeOffset.UtcNow.Add(nextDelay);
+                }
                 Publish();
-                await Task.Delay(TimeSpan.FromMinutes(lottery.CycleMinutes), token);
+                await Task.Delay(nextDelay, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { _logger.Write("raffles", $"{lottery.Name}: сбой расписания: {ex.Message}", "bad"); }
+        catch (Exception ex)
+        {
+            _logger.Write("raffles", $"{lottery.Name}: ошибка планировщика: {ex.Message}", "bad");
+        }
         finally
         {
-            lock (_sync) _raffleNext.Remove(lottery.Id);
+            // A cancelled, older run must not erase the next run's schedule after a restart.
+            lock (_sync)
+            {
+                if (ReferenceEquals(_raffleCts, source))
+                    _raffleNext.Remove(lottery.Id);
+            }
             Publish();
         }
     }

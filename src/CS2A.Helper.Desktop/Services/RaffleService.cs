@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using CS2A.Helper.Desktop.Models;
 
@@ -15,7 +16,7 @@ public sealed class RaffleService
         _logger = logger;
     }
 
-    public async Task<(bool Success, string Message)> JoinAsync(Lottery lottery, string jwt, CancellationToken token = default)
+    public async Task<(bool Success, string Message, bool Retryable)> JoinAsync(Lottery lottery, string jwt, CancellationToken token = default)
     {
         try
         {
@@ -30,7 +31,9 @@ public sealed class RaffleService
             bool rejected = data.ValueKind == JsonValueKind.Object &&
                 data.TryGetProperty("success", out var successValue) && successValue.ValueKind == JsonValueKind.False;
 
-            var message = error == "CONDITION_ERROR" || status == HttpStatusCode.Forbidden
+            var conditionError = error == "CONDITION_ERROR" ||
+                (status == HttpStatusCode.Forbidden && string.IsNullOrWhiteSpace(error));
+            var message = conditionError
                 ? "Условия розыгрыша ещё не выполнены."
                 : rejected || !string.IsNullOrWhiteSpace(error)
                     ? $"Ошибка: {(string.IsNullOrWhiteSpace(error) ? $"HTTP {(int)status}" : error)}"
@@ -39,19 +42,36 @@ public sealed class RaffleService
                         : $"Ошибка HTTP {(int)status}.";
 
             var ok = (int)status is >= 200 and <= 399 && error != "CONDITION_ERROR" && status != HttpStatusCode.Forbidden && !rejected && string.IsNullOrWhiteSpace(error);
+            var retryable = status == HttpStatusCode.RequestTimeout ||
+                status == HttpStatusCode.TooManyRequests || (int)status >= 500;
             _logger.Write("raffles", $"{lottery.Name}: {message}", ok ? "ok" : (message.Contains("Условия", StringComparison.Ordinal) ? "info" : "bad"));
-            return (ok, message);
+            return (ok, message, retryable);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TaskCanceledException)
+        {
+            var message = "Истекло время ожидания ответа сервера.";
+            _logger.Write("raffles", $"{lottery.Name}: {message}", "warning");
+            return (false, message, true);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.Write("raffles", $"{lottery.Name}: {ex.Message}", "warning");
+            return (false, ex.Message, true);
         }
         catch (JsonException)
         {
             var message = "Сервер вернул ответ, который не удалось разобрать.";
             _logger.Write("raffles", $"{lottery.Name}: {message}", "bad");
-            return (false, message);
+            return (false, message, false);
         }
         catch (Exception ex)
         {
             _logger.Write("raffles", $"{lottery.Name}: {ex.Message}", "bad");
-            return (false, ex.Message);
+            return (false, ex.Message, false);
         }
     }
 }

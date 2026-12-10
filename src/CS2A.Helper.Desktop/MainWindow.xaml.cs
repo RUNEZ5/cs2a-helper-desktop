@@ -74,7 +74,8 @@ public partial class MainWindow : Window
             ["Farm"] = (FarmPage, "Ферма", "Ежедневный цикл получения яйца"),
             ["Raffles"] = (RafflesPage, "Розыгрыши", "Каталог и независимые расписания"),
             ["Spam"] = (SpamPage, "Чат", "Встроенный браузер и автоматизация"),
-            ["Account"] = (AccountPage, "Аккаунт", "Локальная сессия CS2A"),
+            ["Account"] = (AccountPage, "Аккаунт", "Подписка и подключение CS2A"),
+            ["Accounts"] = (AccountsPage, "Аккаунты", "Профили и переключение аккаунтов"),
             ["Settings"] = (SettingsPage, "Настройки", "Локальные параметры и запуск"),
             ["Logs"] = (LogsPage, "Журнал событий", "Диагностика фоновых модулей")
         };
@@ -82,7 +83,7 @@ public partial class MainWindow : Window
         {
             ["Dashboard"] = NavDashboard, ["Promo"] = NavPromo, ["Farm"] = NavFarm,
             ["Raffles"] = NavRaffles, ["Spam"] = NavSpam, ["Account"] = NavAccount,
-            ["Settings"] = NavSettings, ["Logs"] = NavLogs
+            ["Accounts"] = NavAccounts, ["Settings"] = NavSettings, ["Logs"] = NavLogs
         };
         AttachSectionLogWidgets();
 
@@ -210,7 +211,7 @@ public partial class MainWindow : Window
         TelegramApiHashBox.Password = LocalSecretStore.Load("telegram-api-hash");
         TelegramScanDaysBox.Text = _settings.TelegramScanDays.ToString();
         TelegramActivationIntervalBox.Text = _settings.PromoIntervalSeconds.ToString();
-        var template = LocalSecretStore.Load("chat-template");
+        var template = LocalSecretStore.Load(ChatTemplateSecretKey);
         SpamTemplateBadge.Text = string.IsNullOrWhiteSpace(template) ? "ШАБЛОН НЕ ЗАПИСАН" : "ШАБЛОН СОХРАНЁН ЛОКАЛЬНО";
         SpamTemplateBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
             string.IsNullOrWhiteSpace(template) ? "#E3B76E" : "#86B8E8"));
@@ -426,6 +427,8 @@ public partial class MainWindow : Window
         MainScroll.ScrollToTop();
 
         if (key == "Spam") _ = EnsureBrowserAsync();
+        if (key == "Account") JwtTokenBox.Text = CredentialStore.Load() ?? "";
+        if (key == "Accounts") RefreshAccountsList();
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
             TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
     }
@@ -505,6 +508,7 @@ public partial class MainWindow : Window
         StopAccountBoundAutomation();
         ResetBrowserForAccount();
         CredentialStore.Clear();
+        JwtTokenBox.Clear();
         RefreshAccountsList();
         TopStatusText.Text = "Ожидание авторизации";
         SidebarAccountText.Text = "Не авторизован";
@@ -531,7 +535,7 @@ public partial class MainWindow : Window
         _automation.StopRaffles();
         _settings.FarmAutoClaim = false;
         _settings.RafflesAutoJoin = false;
-        _settings.AutoRaffleIds.Clear();
+        // Keep the selected raffle list as a preference; only stop execution while switching profiles.
         FarmAutoClaimCheck.IsChecked = false;
         RafflesAutoCheck.IsChecked = false;
         _settings.Save();
@@ -590,6 +594,12 @@ public partial class MainWindow : Window
 
         var current = CredentialStore.GetActiveAccount();
         if (current?.Id == selected.Id) return;
+        if (!MultiAccountEnabled)
+        {
+            MessageBox.Show(this, "Переключение между несколькими аккаунтами доступно только при годовой (от 365 дней) или бессрочной лицензии.",
+                "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
 
         StopAccountBoundAutomation();
         if (!CredentialStore.SetActive(selected.Id))
@@ -601,17 +611,24 @@ public partial class MainWindow : Window
         ResetBrowserForAccount();
         RefreshAccountsList();
         var token = CredentialStore.Load();
-        if (!string.IsNullOrWhiteSpace(token))
-            await LinkCurrentAccountAsync("переключение профиля");
         SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
             $"Активный профиль: {selected.DisplayName}. Автоматизации остановлены.");
+        if (!string.IsNullOrWhiteSpace(token))
+            await LinkCurrentAccountAsync("переключение профиля");
         _logger.Write("account", $"Активный профиль изменён: {selected.DisplayName}", "ok");
         FooterStatusText.Text = $"Профиль: {selected.DisplayName}";
-        ShowPage("Spam");
-        await EnsureBrowserAsync();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            ShowPage("Spam");
+            await EnsureBrowserAsync();
+        }
+        else
+        {
+            ShowPage("Accounts");
+        }
     }
 
-    private async void AccountRemove_Click(object sender, RoutedEventArgs e)
+    private void AccountRemove_Click(object sender, RoutedEventArgs e)
     {
         if (AccountsList.SelectedItem is not AccountProfile selected) return;
         var active = CredentialStore.GetActiveAccount();
@@ -634,11 +651,8 @@ public partial class MainWindow : Window
                 next is null ? "Нет подключённых профилей." : $"Активный профиль: {next.DisplayName}.");
         }
         _logger.Write("account", $"Профиль {selected.DisplayName} удалён с устройства", "info");
-        if (removingActive && next is not null)
-        {
-            ShowPage("Spam");
-            await EnsureBrowserAsync();
-        }
+        if (removingActive)
+            ShowPage("Accounts");
     }
 
     private async void PromoActivate_Click(object sender, RoutedEventArgs e)
@@ -1022,11 +1036,11 @@ public partial class MainWindow : Window
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
                         CredentialStore.Save(token, username);
                         RefreshAccountsList();
-                        await LinkCurrentAccountAsync("авторизация во встроенном браузере");
                         var active = CredentialStore.GetActiveAccount();
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
                             ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                             : $"Подключён аккаунт {username}. JWT зашифрован локально.");
+                        await LinkCurrentAccountAsync("авторизация во встроенном браузере");
                         _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
                     }
                     break;
@@ -1078,7 +1092,7 @@ public partial class MainWindow : Window
     {
         await EnsureBrowserAsync();
         if (!_browserReady) return;
-        var template = LocalSecretStore.Load("chat-template");
+        var template = LocalSecretStore.Load(ChatTemplateSecretKey);
         if (!string.IsNullOrWhiteSpace(template))
         {
             var status = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aStatus()");
@@ -1102,7 +1116,7 @@ public partial class MainWindow : Window
             SpamStateText.Text = "Сначала войди на cs2a.run во встроенном браузере.";
             return;
         }
-        var template = LocalSecretStore.Load("chat-template");
+        var template = LocalSecretStore.Load(ChatTemplateSecretKey);
         if (string.IsNullOrWhiteSpace(template))
         {
             SpamStateText.Text = "Сначала обучи формат: отправь одно сообщение вручную в чате.";
