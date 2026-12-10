@@ -626,7 +626,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void AccountRemove_Click(object sender, RoutedEventArgs e)
+    private void AccountRemove_Click(object sender, RoutedEventArgs e)
     {
         if (AccountsList.SelectedItem is not AccountProfile selected) return;
         var active = CredentialStore.GetActiveAccount();
