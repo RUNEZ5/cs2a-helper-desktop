@@ -31,7 +31,9 @@ public sealed class RaffleService
             bool rejected = data.ValueKind == JsonValueKind.Object &&
                 data.TryGetProperty("success", out var successValue) && successValue.ValueKind == JsonValueKind.False;
 
-            var message = error == "CONDITION_ERROR" || status == HttpStatusCode.Forbidden
+            var conditionError = error == "CONDITION_ERROR" ||
+                (status == HttpStatusCode.Forbidden && string.IsNullOrWhiteSpace(error));
+            var message = conditionError
                 ? "Условия розыгрыша ещё не выполнены."
                 : rejected || !string.IsNullOrWhiteSpace(error)
                     ? $"Ошибка: {(string.IsNullOrWhiteSpace(error) ? $"HTTP {(int)status}" : error)}"
