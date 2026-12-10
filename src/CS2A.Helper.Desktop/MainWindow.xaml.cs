@@ -609,10 +609,10 @@ public partial class MainWindow : Window
         ResetBrowserForAccount();
         RefreshAccountsList();
         var token = CredentialStore.Load();
-        if (!string.IsNullOrWhiteSpace(token))
-            await LinkCurrentAccountAsync("переключение профиля");
         SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
             $"Активный профиль: {selected.DisplayName}. Автоматизации остановлены.");
+        if (!string.IsNullOrWhiteSpace(token))
+            await LinkCurrentAccountAsync("переключение профиля");
         _logger.Write("account", $"Активный профиль изменён: {selected.DisplayName}", "ok");
         FooterStatusText.Text = $"Профиль: {selected.DisplayName}";
         if (string.IsNullOrWhiteSpace(token))
@@ -1034,11 +1034,11 @@ public partial class MainWindow : Window
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
                         CredentialStore.Save(token, username);
                         RefreshAccountsList();
-                        await LinkCurrentAccountAsync("авторизация во встроенном браузере");
                         var active = CredentialStore.GetActiveAccount();
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
                             ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                             : $"Подключён аккаунт {username}. JWT зашифрован локально.");
+                        await LinkCurrentAccountAsync("авторизация во встроенном браузере");
                         _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
                     }
                     break;
