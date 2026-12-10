@@ -41,7 +41,9 @@ public static class LicenseService
     {
         var token = LocalSecretStore.Load("license-token");
         if (string.IsNullOrWhiteSpace(token)) return new(false, "Лицензия ещё не активирована.");
-        var result = await SendAsync("/api/validate", new { token, deviceId = DeviceId }, cancellationToken);
+        var jwt = CredentialStore.Load();
+        var userId = string.IsNullOrWhiteSpace(jwt) ? null : ReadAccountIdentity(jwt).UserId;
+        var result = await SendAsync("/api/validate", new { token, deviceId = DeviceId, userId }, cancellationToken);
         if (result.Valid)
         {
             LocalSecretStore.Save("license-last-validated", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
@@ -191,6 +193,7 @@ public static class LicenseService
                 "invalid_key" => "Проверьте правильность введённого ключа.",
                 "invalid_device" => "Не удалось определить устройство. Перезапустите приложение.",
                 "invalid_token" or "license_invalid" => "Лицензия недействительна или отозвана.",
+                "user_banned" => "Этот аккаунт CS2A заблокирован администратором.",
                 _ => "Сервер отклонил запрос: " + (error ?? "HTTP " + (int)response.StatusCode)
             });
         }
