@@ -283,7 +283,6 @@ public sealed class AutomationCoordinator : IDisposable
                     nextDelay = PollRetry;
                 }
 
-            Schedule:
                 if (nextDelay < TimeSpan.FromMilliseconds(250)) nextDelay = TimeSpan.FromMilliseconds(250);
                 lock (_sync)
                 {
@@ -354,6 +353,6 @@ public sealed class AutomationCoordinator : IDisposable
     public void Dispose()
     {
         StopFarm();
-        StopRaffles();
+        StopRaffles(clearEnableTimes: false);
     }
 }
