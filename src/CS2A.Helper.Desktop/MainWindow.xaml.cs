@@ -844,10 +844,10 @@ public partial class MainWindow : Window
 
     private void AccountAdd_Click(object sender, RoutedEventArgs e)
     {
-        if (!MultiAccountEnabled && CredentialStore.GetAccounts().Count > 0)
+        if (!MultiAccountEnabled)
         {
-            MessageBox.Show(this, "Добавление нескольких аккаунтов доступно на подходящем тарифе.", "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Information);
-            ShowPage("Account"); return;
+            ShowPage("Account");
+            return;
         }
         if (_pendingProfileId is not null) { MessageBox.Show(this, "Сначала заверши текущую регистрацию кнопкой «Запомнить регистрацию».", "Регистрация профиля", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         var draft = AccountStore.CreatePendingAccount();
