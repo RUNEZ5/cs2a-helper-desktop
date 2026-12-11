@@ -44,24 +44,34 @@ public sealed class RaffleService
             if (!data.TryGetProperty("categories", out var categories) || categories.ValueKind != JsonValueKind.Array)
                 throw new JsonException("Сервер не вернул категории розыгрышей.");
 
+            var seenIds = new HashSet<int>();
             foreach (var category in categories.EnumerateArray())
             {
                 if (!category.TryGetProperty("lotteries", out var lotteries) || lotteries.ValueKind != JsonValueKind.Array)
                     continue;
                 foreach (var lottery in lotteries.EnumerateArray())
                 {
-                    if (!lottery.TryGetProperty("id", out var idValue) || !idValue.TryGetInt32(out var id) ||
-                        !lottery.TryGetProperty("round", out var roundValue) || roundValue.ValueKind != JsonValueKind.Object)
+                    if (!lottery.TryGetProperty("id", out var idValue) || !idValue.TryGetInt32(out var id))
+                        continue;
+                    if (!lottery.TryGetProperty("round", out var roundValue) || roundValue.ValueKind != JsonValueKind.Object)
                         continue;
                     var roundId = roundValue.TryGetProperty("id", out var roundIdValue) ? roundIdValue.ToString() : "";
                     var start = ParseApiDate(roundValue, "startAt");
                     var finish = ParseApiDate(roundValue, "finishAt");
                     if (string.IsNullOrWhiteSpace(roundId) || start is null || finish is null) continue;
                     _rounds[id] = new LotteryRound(roundId, start.Value, finish.Value);
+                    seenIds.Add(id);
                 }
             }
+            foreach (var cachedId in _rounds.Keys)
+                if (!seenIds.Contains(cachedId)) _rounds.TryRemove(cachedId, out _);
             _lastRoundFetchUtc = DateTimeOffset.UtcNow;
             return GetCachedRound(lotteryId);
+        }
+        catch
+        {
+            _lastRoundFetchUtc = DateTimeOffset.UtcNow;
+            throw;
         }
         finally { _roundSync.Release(); }
     }
