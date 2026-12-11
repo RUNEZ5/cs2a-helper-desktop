@@ -666,9 +666,11 @@ public partial class MainWindow : Window
     {
         var profile = CredentialStore.GetActiveAccount();
         ProfileProxyBox.Text = profile?.ProxyUrl ?? "";
-        ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(profile?.ProxyUrl)
-            ? "Прокси не настроен — используется прямое соединение."
-            : "Прокси сохранён для активного профиля.";
+        ProfileProxyStatusText.Text = profile?.ProxyDecryptionFailed == true
+            ? "Не удалось расшифровать сохранённый прокси. Запросы через профиль заблокированы до повторного ввода прокси."
+            : string.IsNullOrWhiteSpace(profile?.ProxyUrl)
+                ? "Прокси не настроен — используется прямое соединение."
+                : "Прокси сохранён для активного профиля.";
     }
 
     private void ProfileProxySave_Click(object sender, RoutedEventArgs e)
