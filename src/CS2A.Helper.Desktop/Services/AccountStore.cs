@@ -123,6 +123,26 @@ public static class AccountStore
         }
     }
 
+    public static AccountProfile? SaveTokenForAccount(string accountId, string token, string? username = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        lock (Sync)
+        {
+            var state = ReadState();
+            var index = state.Accounts.FindIndex(x => x.Id == accountId);
+            if (index < 0) return null;
+            var account = state.Accounts[index];
+            if (!string.IsNullOrWhiteSpace(username))
+                account = account with { Username = username.Trim() };
+            state.Accounts[index] = account;
+            var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser);
+            WriteAtomic(TokenPath(accountId), encrypted);
+            SaveState(state);
+            return account;
+        }
+    }
+
     public static AccountProfile CreateAccount()
     {
         lock (Sync)
