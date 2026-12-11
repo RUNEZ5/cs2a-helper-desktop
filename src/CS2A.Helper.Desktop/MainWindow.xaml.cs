@@ -848,7 +848,7 @@ public partial class MainWindow : Window
                 _authBrowser.CoreWebView2.WebMessageReceived -= AuthBrowser_WebMessageReceived;
                 _authBrowser.CoreWebView2.WebMessageReceived -= Browser_WebMessageReceived;
             }
-            if (_authBrowser.Parent is Panel parent) parent.Children.Remove(_authBrowser);
+            if (_authBrowser.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(_authBrowser);
             _authBrowser.Dispose();
         }
         catch (Exception ex)
