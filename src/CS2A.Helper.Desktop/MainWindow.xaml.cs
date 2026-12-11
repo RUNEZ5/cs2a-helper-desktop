@@ -47,6 +47,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _raffleStateTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly ObservableCollection<Lottery> _raffleCards = new(Catalog.Lotteries);
     private bool _raffleStateRefreshInProgress;
+    private bool _loadingProfileSettings;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _spamPending = new();
     private CancellationTokenSource? _spamCts;
     private int _spamRequestId;
@@ -123,6 +124,7 @@ public partial class MainWindow : Window
         _logger.Write("desktop", "CS2A Helper Desktop · control desk запущен", "ok");
         var savedToken = CredentialStore.Load();
         RefreshAccountsList();
+        LoadActiveProfileSettings(migrateLegacy: true);
         if (!string.IsNullOrWhiteSpace(savedToken))
         {
             var active = CredentialStore.GetActiveAccount();
@@ -217,6 +219,70 @@ public partial class MainWindow : Window
         SpamIntervalBox.Text = _settings.SpamIntervalSeconds.ToString();
     }
 
+    private void SaveActiveProfileSettings()
+    {
+        var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
+        _settings.ProfileAutomation[profileId] = new ProfileAutomationSettings
+        {
+            FarmAutoClaim = _settings.FarmAutoClaim,
+            FarmAutoSell = _settings.FarmAutoSell,
+            RafflesAutoJoin = _settings.RafflesAutoJoin,
+            AutoRaffleIds = _settings.AutoRaffleIds.ToList()
+        };
+    }
+
+    private void LoadActiveProfileSettings(bool migrateLegacy = false, bool migrateDefault = false)
+    {
+        var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
+        if (!_settings.ProfileAutomation.TryGetValue(profileId, out var profileSettings))
+        {
+            if (migrateDefault && profileId != "default" &&
+                _settings.ProfileAutomation.TryGetValue("default", out var defaults))
+            {
+                profileSettings = new ProfileAutomationSettings
+                {
+                    FarmAutoClaim = defaults.FarmAutoClaim,
+                    FarmAutoSell = defaults.FarmAutoSell,
+                    RafflesAutoJoin = defaults.RafflesAutoJoin,
+                    AutoRaffleIds = defaults.AutoRaffleIds?.ToList() ?? []
+                };
+                _settings.ProfileAutomation.Remove("default");
+            }
+            else if (migrateLegacy)
+            {
+                profileSettings = new ProfileAutomationSettings
+                {
+                    FarmAutoClaim = _settings.FarmAutoClaim,
+                    FarmAutoSell = _settings.FarmAutoSell,
+                    RafflesAutoJoin = _settings.RafflesAutoJoin,
+                    AutoRaffleIds = _settings.AutoRaffleIds.ToList()
+                };
+            }
+            else
+            {
+                profileSettings = new ProfileAutomationSettings();
+            }
+            _settings.ProfileAutomation[profileId] = profileSettings;
+        }
+
+        _settings.FarmAutoClaim = profileSettings.FarmAutoClaim;
+        _settings.FarmAutoSell = profileSettings.FarmAutoSell;
+        _settings.RafflesAutoJoin = profileSettings.RafflesAutoJoin;
+        _settings.AutoRaffleIds = profileSettings.AutoRaffleIds?.ToList() ?? [];
+
+        _loadingProfileSettings = true;
+        try
+        {
+            FarmAutoClaimCheck.IsChecked = _settings.FarmAutoClaim;
+            FarmAutoSellCheck.IsChecked = _settings.FarmAutoSell;
+            RafflesAutoCheck.IsChecked = _settings.RafflesAutoJoin;
+        }
+        finally { _loadingProfileSettings = false; }
+
+        _settings.Save();
+        RefreshRaffleAutoButtons();
+    }
+
     private void LoadProtectedFields()
     {
         TelegramApiIdBox.Text = _settings.TelegramApiId > 0 ? _settings.TelegramApiId.ToString() : "";
@@ -243,6 +309,7 @@ public partial class MainWindow : Window
         _settings.TelegramApiId = int.TryParse(TelegramApiIdBox.Text, out var apiId) ? Math.Max(0, apiId) : 0;
         _settings.TelegramPhone = TelegramPhoneBox.Text.Trim();
         _settings.TelegramMirror = MirrorBox.SelectedItem?.ToString() ?? Catalog.Mirrors[0];
+        SaveActiveProfileSettings();
         _settings.Save();
 
         ApplyStartupSetting();
@@ -258,9 +325,10 @@ public partial class MainWindow : Window
 
     private void FarmAutoClaim_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
+        if (!IsLoaded || _loadingProfileSettings) return;
         _settings.FarmAutoClaim = FarmAutoClaimCheck.IsChecked == true;
         _settings.FarmAutoSell = FarmAutoSellCheck.IsChecked == true;
+        SaveActiveProfileSettings();
         _settings.Save();
         if (_settings.FarmAutoClaim)
             _automation.StartFarm(CredentialStore.Load, () => _settings.FarmAutoSell);
@@ -270,15 +338,17 @@ public partial class MainWindow : Window
 
     private void FarmAutoSell_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
+        if (!IsLoaded || _loadingProfileSettings) return;
         _settings.FarmAutoSell = FarmAutoSellCheck.IsChecked == true;
+        SaveActiveProfileSettings();
         _settings.Save();
     }
 
     private void RafflesAuto_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
+        if (!IsLoaded || _loadingProfileSettings) return;
         _settings.RafflesAutoJoin = RafflesAutoCheck.IsChecked == true;
+        SaveActiveProfileSettings();
         _settings.Save();
         if (_settings.RafflesAutoJoin)
             _automation.StartRaffles(CredentialStore.Load);
@@ -483,7 +553,11 @@ public partial class MainWindow : Window
             _logger.Write("account", "JWT сохранён локально с защитой DPAPI", "ok");
             FooterStatusText.Text = "Аккаунт подключён";
             await LinkCurrentAccountAsync("ручное подключение JWT");
-            if (!wasConnected) ApplyAutomationSettings();
+            if (!wasConnected)
+            {
+                LoadActiveProfileSettings(migrateDefault: true);
+                ApplyAutomationSettings();
+            }
         }
         catch (Exception ex)
         {
@@ -524,9 +598,14 @@ public partial class MainWindow : Window
     {
         StopAccountBoundAutomation();
         var activeProfile = CredentialStore.GetActiveAccount();
-        if (activeProfile is not null) _api.InvalidateProfile(activeProfile.Id);
+        if (activeProfile is not null)
+        {
+            _api.InvalidateProfile(activeProfile.Id);
+            _settings.ProfileAutomation.Remove(activeProfile.Id);
+        }
         ResetBrowserForAccount();
         CredentialStore.Clear();
+        LoadActiveProfileSettings();
         JwtTokenBox.Clear();
         RefreshAccountsList();
         TopStatusText.Text = "Ожидание авторизации";
@@ -684,8 +763,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        var hadProfiles = CredentialStore.GetAccounts().Count > 0;
+        SaveActiveProfileSettings();
         StopAccountBoundAutomation();
         var profile = CredentialStore.CreateAccount();
+        LoadActiveProfileSettings(migrateDefault: !hadProfiles);
         ResetBrowserForAccount();
         RefreshAccountsList();
         SetAccountStatus("Новый профиль", $"Выполнен переход на профиль {profile.DisplayName}. Войди в нужный аккаунт CS2A.");
@@ -711,6 +793,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        SaveActiveProfileSettings();
         StopAccountBoundAutomation();
         if (!CredentialStore.SetActive(selected.Id))
         {
@@ -719,6 +802,7 @@ public partial class MainWindow : Window
         }
 
         ResetBrowserForAccount();
+        LoadActiveProfileSettings();
         RefreshAccountsList();
         var token = CredentialStore.Load();
         SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
@@ -752,7 +836,10 @@ public partial class MainWindow : Window
             ResetBrowserForAccount();
         }
         AccountStore.Remove(selected.Id);
+        _settings.ProfileAutomation.Remove(selected.Id);
+        _settings.Save();
         _api.InvalidateProfile(selected.Id);
+        if (removingActive) LoadActiveProfileSettings();
         RefreshAccountsList();
         var next = CredentialStore.GetActiveAccount();
         var token = CredentialStore.Load();
@@ -841,6 +928,7 @@ public partial class MainWindow : Window
         }
 
         _settings.AutoRaffleIds = selected.Order().ToList();
+        SaveActiveProfileSettings();
         _settings.Save();
         if (_settings.RafflesAutoJoin)
             _automation.StartRaffles(CredentialStore.Load);
@@ -1246,7 +1334,11 @@ public partial class MainWindow : Window
                 ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                 : $"Подключён аккаунт {username}. JWT зашифрован локально.");
             await LinkCurrentAccountAsync("авторизация в отдельном браузере профиля");
-            if (!hadToken) ApplyAutomationSettings();
+            if (!hadToken)
+            {
+                LoadActiveProfileSettings(migrateDefault: true);
+                ApplyAutomationSettings();
+            }
             await CopyAuthCookiesToChatAsync();
             ProfileProxyStatusText.Text = "Авторизация успешна. JWT и cookies сохранены для активного профиля.";
             _logger.Write("account", $"Сессия CS2A сохранена для профиля {active?.DisplayName ?? "CS2A"}", "ok");
@@ -1370,7 +1462,11 @@ public partial class MainWindow : Window
                             ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                             : $"Подключён аккаунт {username}. JWT зашифрован локально.");
                         await LinkCurrentAccountAsync("авторизация во встроенном браузере");
-                        if (!hadToken) ApplyAutomationSettings();
+                        if (!hadToken)
+                        {
+                            LoadActiveProfileSettings(migrateDefault: true);
+                            ApplyAutomationSettings();
+                        }
                         await CopyAuthCookiesToChatAsync();
                         _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
                     }
