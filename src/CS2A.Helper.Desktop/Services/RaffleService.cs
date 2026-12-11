@@ -25,7 +25,7 @@ public sealed class RaffleService
     public LotteryRound? GetCachedRound(int lotteryId) =>
         _rounds.TryGetValue(lotteryId, out var round) ? round : null;
 
-    public async Task<LotteryRound?> GetRoundAsync(int lotteryId, string jwt, CancellationToken token = default)
+    public async Task<LotteryRound?> GetRoundAsync(int lotteryId, string jwt, CancellationToken token = default, string? profileId = null)
     {
         await _roundSync.WaitAsync(token);
         try
@@ -33,7 +33,7 @@ public sealed class RaffleService
             if (DateTimeOffset.UtcNow - _lastRoundFetchUtc < TimeSpan.FromSeconds(4))
                 return GetCachedRound(lotteryId);
 
-            var response = await _api.GetAsync("/lottery/state?mode=1", jwt, token);
+            var response = await _api.GetAsync("/lottery/state?mode=1", jwt, token, profileId);
             if ((int)response.Status is < 200 or > 299)
                 throw new HttpRequestException($"Не удалось получить состояние розыгрышей: HTTP {(int)response.Status}.");
             using var document = JsonDocument.Parse(response.Body);
@@ -74,12 +74,12 @@ public sealed class RaffleService
             out var parsed) ? parsed : null;
     }
 
-    public async Task<(bool Success, string Message, bool Retryable)> JoinAsync(Lottery lottery, string jwt, CancellationToken token = default)
+    public async Task<(bool Success, string Message, bool Retryable)> JoinAsync(Lottery lottery, string jwt, CancellationToken token = default, string? profileId = null)
     {
         var status = HttpStatusCode.OK;
         try
         {
-            var response = await _api.PostAsync("/lottery/join", jwt, new { lotteryId = lottery.Id }, "cs2a.run", token);
+            var response = await _api.PostAsync("/lottery/join", jwt, new { lotteryId = lottery.Id }, "cs2a.run", token, profileId);
             status = response.Status;
             var body = response.Body;
             using var doc = JsonDocument.Parse(body);
