@@ -680,11 +680,13 @@ public partial class MainWindow : Window
         }
 
         var value = ProfileProxyBox.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(value) &&
-            (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
-             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        try
         {
-            ProfileProxyStatusText.Text = "Неверный адрес. Используй http://host:port или https://host:port.";
+            _ = ProxyEndpoint.Parse(value);
+        }
+        catch (UriFormatException ex)
+        {
+            ProfileProxyStatusText.Text = ex.Message;
             return;
         }
 
@@ -1347,30 +1349,24 @@ public partial class MainWindow : Window
 
     private static Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions CreateWebView2EnvironmentOptions(string? proxyUrl)
     {
-        if (string.IsNullOrWhiteSpace(proxyUrl)) return new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions();
-        if (!Uri.TryCreate(proxyUrl, UriKind.Absolute, out var proxyUri))
-            throw new UriFormatException("Неверный адрес прокси.");
-        var clean = new UriBuilder(proxyUri) { UserName = "", Password = "" };
+        var endpoint = ProxyEndpoint.Parse(proxyUrl);
+        if (endpoint is null) return new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions();
         return new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(
-            $"--proxy-server={clean.Uri.GetLeftPart(UriPartial.Authority)}");
+            $"--proxy-server={endpoint.ToWebView2ProxyArgument()}");
     }
 
     private static void ConfigureProxyAuthentication(
         Microsoft.Web.WebView2.Core.CoreWebView2 core, string? proxyUrl)
     {
-        if (string.IsNullOrWhiteSpace(proxyUrl) ||
-            !Uri.TryCreate(proxyUrl, UriKind.Absolute, out var proxyUri) ||
-            string.IsNullOrWhiteSpace(proxyUri.UserInfo)) return;
-        var credentials = proxyUri.UserInfo.Split(':', 2);
-        var username = Uri.UnescapeDataString(credentials[0]);
-        var password = credentials.Length > 1 ? Uri.UnescapeDataString(credentials[1]) : "";
+        var endpoint = ProxyEndpoint.Parse(proxyUrl);
+        if (endpoint is null || endpoint.IsSocks || !endpoint.HasCredentials) return;
         core.BasicAuthenticationRequested += (_, args) =>
         {
             if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var challenged) ||
-                !string.Equals(challenged.Host, proxyUri.Host, StringComparison.OrdinalIgnoreCase) ||
-                challenged.Port != proxyUri.Port) return;
-            args.Response.UserName = username;
-            args.Response.Password = password;
+                !string.Equals(challenged.Host, endpoint.Host, StringComparison.OrdinalIgnoreCase) ||
+                challenged.Port != endpoint.Port) return;
+            args.Response.UserName = endpoint.Username ?? "";
+            args.Response.Password = endpoint.Password ?? "";
         };
     }
 
