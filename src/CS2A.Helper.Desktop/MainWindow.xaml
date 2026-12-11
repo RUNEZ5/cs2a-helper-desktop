@@ -373,7 +373,7 @@
           <TextBlock x:Name="SubscriptionInfoText" Text="Проверяем подписку…" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,7,0,15"/>
           <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
           <TextBlock Text="ТЕКУЩИЙ АККАУНТ CS2A" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Подключи аккаунт через встроенный браузер или вставь JWT вручную. Токен будет зашифрован Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
+          <TextBlock Text="Открой браузер авторизации во вкладке «Профили» или вставь JWT вручную. Токен будет зашифрован Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
           <TextBox x:Name="JwtTokenBox" Style="{StaticResource FieldBox}" MinHeight="43"/>
           <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
@@ -381,7 +381,6 @@
            <Button Content="УДАЛИТЬ ТОКЕН" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="Disconnect_Click"/>
           </StackPanel>
           <TextBlock x:Name="ConnectionStatusText" Text="Аккаунт не подключён." FontSize="11" Foreground="#94A1AF" Margin="0,16,0,0"/>
-          <Button Content="ОТКРЫТЬ БРАУЗЕР АВТОРИЗАЦИИ" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,17,0,0" Click="OpenBrowserLogin_Click"/>
          </StackPanel>
         </Border>
        </StackPanel>
@@ -392,7 +391,7 @@
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
           <TextBlock Text="СОХРАНЁННЫЕ ПРОФИЛИ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="У каждого профиля отдельный JWT, cookies и сессия встроенного браузера. При переключении автоматизации текущего профиля останавливаются." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,12"/>
+          <TextBlock Text="У каждого профиля отдельные JWT, cookies, прокси и настройки. Браузер авторизации отделён от браузера чата. При переключении автоматизация останавливается." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,12"/>
           <ListBox x:Name="AccountsList" Height="132" Padding="5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
           <StackPanel Orientation="Horizontal" Margin="0,10,0,15">
            <Button Content="ДОБАВИТЬ ПРОФИЛЬ" Style="{StaticResource PrimaryButton}" Click="AccountAdd_Click"/>
