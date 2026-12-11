@@ -428,7 +428,7 @@ public partial class MainWindow : Window
 
         if (key == "Spam") _ = EnsureBrowserAsync();
         if (key == "Account") JwtTokenBox.Text = CredentialStore.Load() ?? "";
-        if (key == "Accounts") RefreshAccountsList();
+        if (key == "Accounts") { RefreshAccountsList(); LoadActiveProfileProxy(); }
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
             TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
     }
@@ -526,6 +526,76 @@ public partial class MainWindow : Window
         AccountsList.SelectedItem = accounts.FirstOrDefault(x => x.Id == active?.Id);
         if (AccountsList.SelectedItem is null && accounts.Count > 0)
             AccountsList.SelectedIndex = 0;
+    }
+
+    private void LoadActiveProfileProxy()
+    {
+        var profile = CredentialStore.GetActiveAccount();
+        ProfileProxyBox.Text = profile?.ProxyUrl ?? "";
+        ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(profile?.ProxyUrl)
+            ? "Прокси не настроен — используется прямое соединение."
+            : "Прокси сохранён для активного профиля.";
+    }
+
+    private void ProfileProxySave_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = CredentialStore.GetActiveAccount();
+        if (profile is null)
+        {
+            ProfileProxyStatusText.Text = "Сначала создай или выбери профиль.";
+            return;
+        }
+
+        var value = ProfileProxyBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(value) &&
+            (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        {
+            ProfileProxyStatusText.Text = "Неверный адрес. Используй http://host:port или https://host:port.";
+            return;
+        }
+
+        AccountStore.SetProxy(profile.Id, value);
+        _api.InvalidateProfile(profile.Id);
+        ResetBrowserForAccount();
+        ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
+            ? "Прокси удалён. Профиль использует прямое соединение."
+            : "Прокси сохранён. API и браузер профиля будут использовать его после перезапуска сессии.";
+        _logger.Write("account", string.IsNullOrWhiteSpace(value)
+            ? $"Прокси отключён для {profile.DisplayName}"
+            : $"Прокси обновлён для {profile.DisplayName}", "ok");
+        if (SpamPage.Visibility == Visibility.Visible) _ = EnsureBrowserAsync();
+    }
+
+    private async void ProfileProxyTest_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = CredentialStore.GetActiveAccount();
+        if (profile is null)
+        {
+            ProfileProxyStatusText.Text = "Сначала создай или выбери профиль.";
+            return;
+        }
+        var value = ProfileProxyBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            ProfileProxyStatusText.Text = "Укажи прокси перед проверкой.";
+            return;
+        }
+
+        ProfileProxyStatusText.Text = "Проверяю подключение через прокси…";
+        try
+        {
+            var result = await _api.TestProxyAsync(profile.Id, value);
+            ProfileProxyStatusText.Text = result.Success
+                ? $"Прокси доступен · ответ за {result.ElapsedMs} мс."
+                : $"Проверка не пройдена · {result.Message} · {result.ElapsedMs} мс.";
+            _logger.Write("account", ProfileProxyStatusText.Text, result.Success ? "ok" : "warning");
+        }
+        catch (Exception ex)
+        {
+            ProfileProxyStatusText.Text = $"Ошибка проверки: {ex.Message}";
+            _logger.Write("account", $"Проверка прокси: {ex.Message}", "warning");
+        }
     }
 
     private void StopAccountBoundAutomation()
@@ -957,7 +1027,10 @@ public partial class MainWindow : Window
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", accountId);
             Directory.CreateDirectory(profile);
-            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile);
+            var proxyUrl = AccountStore.GetProxy(accountId);
+            var browserArgs = string.IsNullOrWhiteSpace(proxyUrl) ? "" : $"--proxy-server={proxyUrl}";
+            var environmentOptions = new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(browserArgs);
+            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, environmentOptions);
             await SiteBrowser.EnsureCoreWebView2Async(environment);
             SiteBrowser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
             SiteBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
