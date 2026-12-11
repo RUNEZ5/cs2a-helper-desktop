@@ -185,7 +185,7 @@ public sealed class AutomationCoordinator : IDisposable
                 Publish();
                 await Task.Delay(next - DateTimeOffset.UtcNow, token);
 
-                var jwt = jwtProvider();
+                var jwt = string.IsNullOrWhiteSpace(profileId) ? jwtProvider() : CredentialStore.LoadForProfile(profileId);
                 if (string.IsNullOrWhiteSpace(jwt))
                     _logger.Write("farm", "Плановая проверка пропущена: аккаунт не подключён", "warning");
                 else
@@ -223,7 +223,7 @@ public sealed class AutomationCoordinator : IDisposable
                 var nextDelay = TimeSpan.FromMinutes(5);
                 try
                 {
-                    var jwt = jwtProvider();
+                    var jwt = profileId == "default" ? jwtProvider() : CredentialStore.LoadForProfile(profileId);
                     if (string.IsNullOrWhiteSpace(jwt))
                     {
                         _logger.Write("raffles", $"{lottery.Name}: нет JWT профиля; повтор через 5 минут", "warning");
