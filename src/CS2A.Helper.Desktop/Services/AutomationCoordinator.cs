@@ -19,6 +19,7 @@ public sealed class AutomationCoordinator : IDisposable
     private readonly LocalSettings _settings;
     private readonly SemaphoreSlim _raffleQueue = new(1, 1);
     private readonly object _sync = new();
+    private readonly object _settingsSync = new();
     private CancellationTokenSource? _farmCts;
     private CancellationTokenSource? _raffleCts;
     private DateTimeOffset? _farmNext;
@@ -90,22 +91,25 @@ public sealed class AutomationCoordinator : IDisposable
 
         var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
         var enabledNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        foreach (var lottery in Catalog.Lotteries)
+        lock (_settingsSync)
         {
-            var key = RaffleKey(profileId, lottery.Id);
-            if (selectedIds.Contains(lottery.Id))
+            foreach (var lottery in Catalog.Lotteries)
             {
-                if (!_settings.RaffleEnabledAtUtc.ContainsKey(key))
-                    _settings.RaffleEnabledAtUtc[key] = enabledNow;
+                var key = RaffleKey(profileId, lottery.Id);
+                if (selectedIds.Contains(lottery.Id))
+                {
+                    if (!_settings.RaffleEnabledAtUtc.ContainsKey(key))
+                        _settings.RaffleEnabledAtUtc[key] = enabledNow;
+                }
+                else
+                {
+                    _settings.RaffleEnabledAtUtc.Remove(key);
+                    _settings.RafflePendingRounds.Remove(key);
+                    _settings.RaffleTerminalRounds.Remove(key);
+                }
             }
-            else
-            {
-                _settings.RaffleEnabledAtUtc.Remove(key);
-                _settings.RafflePendingRounds.Remove(key);
-                _settings.RaffleTerminalRounds.Remove(key);
-            }
+            _settings.Save();
         }
-        _settings.Save();
 
         var cts = new CancellationTokenSource();
         lock (_sync)
@@ -143,14 +147,17 @@ public sealed class AutomationCoordinator : IDisposable
         cts?.Cancel();
         if (clearEnableTimes && profileId is not null)
         {
-            foreach (var lottery in Catalog.Lotteries)
+            lock (_settingsSync)
             {
-                var key = RaffleKey(profileId, lottery.Id);
-                _settings.RaffleEnabledAtUtc.Remove(key);
-                _settings.RafflePendingRounds.Remove(key);
-                _settings.RaffleTerminalRounds.Remove(key);
+                foreach (var lottery in Catalog.Lotteries)
+                {
+                    var key = RaffleKey(profileId, lottery.Id);
+                    _settings.RaffleEnabledAtUtc.Remove(key);
+                    _settings.RafflePendingRounds.Remove(key);
+                    _settings.RaffleTerminalRounds.Remove(key);
+                }
+                _settings.Save();
             }
-            _settings.Save();
         }
         if (cts is not null) _logger.Write("raffles", "Автоучастие остановлено", "info");
         Publish();
@@ -221,36 +228,51 @@ public sealed class AutomationCoordinator : IDisposable
                         }
                         else
                         {
-                            var enabledAtMs = _settings.RaffleEnabledAtUtc.TryGetValue(key, out var savedAt)
-                                ? savedAt : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                            if (!_settings.RaffleEnabledAtUtc.ContainsKey(key))
+                            long enabledAtMs;
+                            string? terminalRound;
+                            string? pendingRound;
+                            lock (_settingsSync)
                             {
-                                _settings.RaffleEnabledAtUtc[key] = enabledAtMs;
-                                _settings.Save();
+                                enabledAtMs = _settings.RaffleEnabledAtUtc.TryGetValue(key, out var savedAt)
+                                    ? savedAt : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                                if (!_settings.RaffleEnabledAtUtc.ContainsKey(key))
+                                {
+                                    _settings.RaffleEnabledAtUtc[key] = enabledAtMs;
+                                    _settings.Save();
+                                }
+                                _settings.RaffleTerminalRounds.TryGetValue(key, out terminalRound);
+                                _settings.RafflePendingRounds.TryGetValue(key, out pendingRound);
                             }
                             var dueAt = DateTimeOffset.FromUnixTimeMilliseconds(enabledAtMs)
                                 .AddMinutes(lottery.CycleMinutes).Add(RolloverWait);
-                            _settings.RaffleTerminalRounds.TryGetValue(key, out var terminalRound);
-                            _settings.RafflePendingRounds.TryGetValue(key, out var pendingRound);
 
+                            var retryPending = false;
                             if (pendingRound == round.Id)
                             {
-                                var retry = await TryJoinRoundAsync(lottery, jwt, round, key, token);
-                                if (retry) { nextDelay = PollRetry; goto Schedule; }
+                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, token);
                             }
                             else if (DateTimeOffset.UtcNow >= dueAt && round.StartAt >= dueAt && terminalRound != round.Id)
                             {
-                                _settings.RafflePendingRounds[key] = round.Id;
-                                _settings.Save();
-                                var retry = await TryJoinRoundAsync(lottery, jwt, round, key, token);
-                                if (retry) { nextDelay = PollRetry; goto Schedule; }
+                                lock (_settingsSync)
+                                {
+                                    _settings.RafflePendingRounds[key] = round.Id;
+                                    _settings.Save();
+                                }
+                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, token);
                             }
 
-                            var now = DateTimeOffset.UtcNow;
-                            var rolloverAt = round.FinishAt.Add(RolloverWait);
-                            nextDelay = now < rolloverAt ? rolloverAt - now : PollRetry;
-                            if (now < dueAt && round.StartAt >= dueAt && dueAt < rolloverAt)
-                                nextDelay = dueAt - now;
+                            if (retryPending)
+                            {
+                                nextDelay = PollRetry;
+                            }
+                            else
+                            {
+                                var now = DateTimeOffset.UtcNow;
+                                var rolloverAt = round.FinishAt.Add(RolloverWait);
+                                nextDelay = now < rolloverAt ? rolloverAt - now : PollRetry;
+                                if (now < dueAt && round.StartAt >= dueAt && dueAt < rolloverAt)
+                                    nextDelay = dueAt - now;
+                            }
                         }
                     }
                 }
@@ -294,9 +316,12 @@ public sealed class AutomationCoordinator : IDisposable
             var result = await _raffles.JoinAsync(lottery, jwt, token);
             if (result.Retryable) return true;
 
-            _settings.RaffleTerminalRounds[key] = round.Id;
-            _settings.RafflePendingRounds.Remove(key);
-            _settings.Save();
+            lock (_settingsSync)
+            {
+                _settings.RaffleTerminalRounds[key] = round.Id;
+                _settings.RafflePendingRounds.Remove(key);
+                _settings.Save();
+            }
             if (!result.Success)
                 _logger.Write("raffles", $"{lottery.Name}: раунд завершён без повторов — {result.Message}", "info");
             return false;
