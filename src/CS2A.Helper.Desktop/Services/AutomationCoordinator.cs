@@ -185,13 +185,14 @@ public sealed class AutomationCoordinator : IDisposable
                 Publish();
                 await Task.Delay(next - DateTimeOffset.UtcNow, token);
 
-                var jwt = string.IsNullOrWhiteSpace(profileId) ? jwtProvider() : CredentialStore.LoadForProfile(profileId);
+                var requestProfileId = profileId ?? CredentialStore.GetActiveAccount()?.Id;
+                var jwt = string.IsNullOrWhiteSpace(requestProfileId) ? jwtProvider() : CredentialStore.LoadForProfile(requestProfileId);
                 if (string.IsNullOrWhiteSpace(jwt))
                     _logger.Write("farm", "Плановая проверка пропущена: аккаунт не подключён", "warning");
                 else
                 {
                     _logger.Write("farm", "Запущена плановая проверка ежедневного яйца", "info");
-                    await _farm.ClaimOpenDailyEggAsync(jwt, sellProvider(), token, profileId);
+                    await _farm.ClaimOpenDailyEggAsync(jwt, sellProvider(), token, requestProfileId);
                 }
             }
         }
@@ -223,14 +224,15 @@ public sealed class AutomationCoordinator : IDisposable
                 var nextDelay = TimeSpan.FromMinutes(5);
                 try
                 {
-                    var jwt = profileId == "default" ? jwtProvider() : CredentialStore.LoadForProfile(profileId);
+                    var requestProfileId = profileId == "default" ? CredentialStore.GetActiveAccount()?.Id : profileId;
+                    var jwt = string.IsNullOrWhiteSpace(requestProfileId) ? jwtProvider() : CredentialStore.LoadForProfile(requestProfileId);
                     if (string.IsNullOrWhiteSpace(jwt))
                     {
                         _logger.Write("raffles", $"{lottery.Name}: нет JWT профиля; повтор через 5 минут", "warning");
                     }
                     else
                     {
-                        var round = await _raffles.GetRoundAsync(lottery.Id, jwt, token, profileId);
+                        var round = await _raffles.GetRoundAsync(lottery.Id, jwt, token, requestProfileId);
                         if (round is null)
                         {
                             _logger.Write("raffles", $"{lottery.Name}: сервер пока не сообщил текущий раунд", "warning");
@@ -259,7 +261,7 @@ public sealed class AutomationCoordinator : IDisposable
                             var retryPending = false;
                             if (pendingRound == round.Id)
                             {
-                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, profileId, token);
+                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, requestProfileId, token);
                             }
                             else if (DateTimeOffset.UtcNow >= dueAt && round.StartAt >= dueAt && terminalRound != round.Id)
                             {
