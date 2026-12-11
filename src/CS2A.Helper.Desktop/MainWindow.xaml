@@ -388,36 +388,53 @@
        <StackPanel x:Name="AccountsPage" Visibility="Collapsed">
         <TextBlock Text="ПРОФИЛИ / CS2A" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
         <TextBlock Text="Управление профилями" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
-        <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
-         <StackPanel>
-          <TextBlock Text="СОХРАНЁННЫЕ ПРОФИЛИ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="У каждого профиля отдельные JWT, cookies, прокси и настройки. Браузер авторизации отделён от браузера чата. При переключении автоматизация останавливается." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,12"/>
-          <ListBox x:Name="AccountsList" Height="132" Padding="5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-          <StackPanel Orientation="Horizontal" Margin="0,10,0,15">
-           <Button Content="ДОБАВИТЬ ПРОФИЛЬ" Style="{StaticResource PrimaryButton}" Click="AccountAdd_Click"/>
-           <Button Content="ПЕРЕКЛЮЧИТЬ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountSwitch_Click"/>
-           <Button Content="УДАЛИТЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="AccountRemove_Click"/>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="0.88*"/><ColumnDefinition Width="1.55*"/></Grid.ColumnDefinitions>
+         <Border Grid.Column="0" Style="{StaticResource PanelBorder}" Margin="0,0,9,0" Padding="18">
+          <StackPanel>
+           <TextBlock Text="ВАШИ ПРОФИЛИ" Style="{StaticResource Eyebrow}"/>
+           <TextBlock Text="Каждый профиль хранит собственный JWT, прокси, cookies браузера и настройки автоматизации." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,14" TextWrapping="Wrap"/>
+           <ListBox x:Name="AccountsList" Height="220" Padding="6" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+           <Button Content="ДОБАВИТЬ ПРОФИЛЬ" Style="{StaticResource PrimaryButton}" Margin="0,12,0,0" Click="AccountAdd_Click"/>
+           <Button Content="СДЕЛАТЬ АКТИВНЫМ" Style="{StaticResource SecondaryButton}" Margin="0,8,0,0" Click="AccountSwitch_Click"/>
+           <Button Content="УДАЛИТЬ ПРОФИЛЬ" Style="{StaticResource DangerButton}" Margin="0,8,0,0" Click="AccountRemove_Click"/>
+           <Border Height="1" Background="#293545" Margin="0,17,0,13"/>
+           <TextBlock Text="ИЗОЛЯЦИЯ ДАННЫХ" Style="{StaticResource Eyebrow}"/>
+           <TextBlock Text="JWT и прокси защищены Windows DPAPI. WebView2 использует отдельные каталоги данных для авторизации и чата каждого профиля." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,0" TextWrapping="Wrap"/>
+           <TextBlock Text="Мультиаккаунт доступен при лицензии от 365 дней или бессрочно." FontSize="10" Foreground="#71869B" Margin="0,10,0,0" TextWrapping="Wrap"/>
           </StackPanel>
-          <Border Height="1" Background="#293545" Margin="0,0,0,13"/>
-          <TextBlock Text="ПРОКСИ АКТИВНОГО ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="HTTP или HTTPS. Прокси применяется к API-запросам выбранного профиля и к его WebView2-сессии." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,8" TextWrapping="Wrap"/>
-          <TextBox x:Name="ProfileProxyBox" Height="38" Padding="9,7" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="http://login:password@host:port"/>
-          <StackPanel Orientation="Horizontal" Margin="0,9,0,5">
-           <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
-           <Button Content="ПРОВЕРИТЬ ПРОКСИ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
-          </StackPanel>
-          <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен — используется прямое соединение." FontSize="11" Foreground="#94A1AF" Margin="0,4,0,12" TextWrapping="Wrap"/>
-          <Border Height="1" Background="#293545" Margin="0,4,0,13"/>
-          <TextBlock Text="БРАУЗЕР АВТОРИЗАЦИИ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Отдельная WebView2-сессия профиля. Браузер чата остаётся в своём независимом хранилище." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,9" TextWrapping="Wrap"/>
-          <Button Content="ВОЙТИ В CS2A" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="ProfileAuthBrowser_Click"/>
-          <Border Background="#0C131D" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="520" Margin="0,12,0,0" ClipToBounds="True">
-           <Grid x:Name="ProfileAuthBrowserHost"/>
+         </Border>
+         <StackPanel Grid.Column="1">
+          <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,10" Padding="18">
+           <StackPanel>
+            <TextBlock Text="ПРОКСИ ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
+            <TextBlock Text="Один и тот же прокси используется для API-запросов аккаунта и его браузерной сессии. Другие профили не затрагиваются." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
+            <TextBox x:Name="ProfileProxyBox" Height="40" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="http://login:password@host:port"/>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,5">
+             <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
+             <Button Content="ПРОВЕРИТЬ СОЕДИНЕНИЕ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
+            </StackPanel>
+            <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен — используется прямое соединение." FontSize="11" Foreground="#94A1AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
+           </StackPanel>
           </Border>
-          <TextBlock Text="ОГРАНИЧЕНИЯ ПОДПИСКИ" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Несколько аккаунтов доступны только при сроке лицензии от 365 дней или на бессрочном тарифе. Короткие подписки и пробный период поддерживают один аккаунт." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,0" TextWrapping="Wrap"/>
+          <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,0" Padding="18">
+           <StackPanel>
+            <Grid>
+             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+             <StackPanel>
+              <TextBlock Text="АВТОРИЗАЦИЯ CS2A" Style="{StaticResource Eyebrow}"/>
+              <TextBlock Text="Отдельный браузер профиля" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,5,0,0"/>
+             </StackPanel>
+             <Button Grid.Column="1" Content="ВОЙТИ" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" Click="ProfileAuthBrowser_Click"/>
+            </Grid>
+            <TextBlock Text="После входа JWT будет автоматически сохранён в активный профиль. Браузер чата использует отдельную сессию и не смешивает cookies аккаунтов." FontSize="11" Foreground="#94A1AF" Margin="0,8,0,10" TextWrapping="Wrap"/>
+            <Border Background="#0C131D" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="470" ClipToBounds="True">
+             <Grid x:Name="ProfileAuthBrowserHost"/>
+            </Border>
+           </StackPanel>
+          </Border>
          </StackPanel>
-        </Border>
+        </Grid>
        </StackPanel>
 
        <StackPanel x:Name="SettingsPage" Visibility="Collapsed">
