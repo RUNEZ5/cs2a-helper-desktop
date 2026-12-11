@@ -2,13 +2,15 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CS2A.Helper.Desktop.Services;
 
 public sealed record AccountProfile(string Id, string Username, DateTimeOffset AddedAt)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Username) ? "Аккаунт CS2A" : Username;
-    public string ProxyUrl { get; init; } = "";
+    [JsonIgnore] public string ProxyUrl { get; init; } = "";
+    public string ProxyProtected { get; init; } = "";
 }
 
 public static class AccountStore
@@ -52,7 +54,11 @@ public static class AccountStore
             var state = ReadState();
             var index = state.Accounts.FindIndex(x => x.Id == accountId);
             if (index < 0) return false;
-            state.Accounts[index] = state.Accounts[index] with { ProxyUrl = (proxyUrl ?? "").Trim() };
+            var value = (proxyUrl ?? "").Trim();
+            var protectedValue = string.IsNullOrWhiteSpace(value)
+                ? ""
+                : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+            state.Accounts[index] = state.Accounts[index] with { ProxyUrl = value, ProxyProtected = protectedValue };
             SaveState(state);
             return true;
         }
@@ -164,7 +170,19 @@ public static class AccountStore
         try
         {
             if (!File.Exists(StatePath)) return new();
-            return JsonSerializer.Deserialize<StoreState>(File.ReadAllText(StatePath), JsonOptions) ?? new();
+            var state = JsonSerializer.Deserialize<StoreState>(File.ReadAllText(StatePath), JsonOptions) ?? new();
+            state.Accounts = state.Accounts.Select(account =>
+            {
+                try
+                {
+                    var proxy = string.IsNullOrWhiteSpace(account.ProxyProtected)
+                        ? ""
+                        : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(account.ProxyProtected), null, DataProtectionScope.CurrentUser));
+                    return account with { ProxyUrl = proxy };
+                }
+                catch { return account with { ProxyUrl = "" }; }
+            }).ToList();
+            return state;
         }
         catch { return new(); }
     }
