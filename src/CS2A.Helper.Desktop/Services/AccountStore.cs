@@ -45,7 +45,15 @@ public static class AccountStore
 
     public static string? GetProxy(string accountId)
     {
-        lock (Sync) return ReadState().Accounts.FirstOrDefault(x => x.Id == accountId)?.ProxyUrl;
+        lock (Sync)
+        {
+            var account = ReadState().Accounts.FirstOrDefault(x => x.Id == accountId);
+            if (account is null && accountId is not "default" and not "unlinked")
+                throw new InvalidOperationException("Профиль удалён или недоступен. Запрос через него заблокирован.");
+            if (account?.ProxyDecryptionFailed == true)
+                throw new CryptographicException("Не удалось расшифровать сохранённый прокси. Повторно введи его в настройках профиля.");
+            return account?.ProxyUrl;
+        }
     }
 
     public static bool SetProxy(string accountId, string? proxyUrl)
