@@ -575,7 +575,7 @@ public partial class MainWindow : Window
     {
         EnsureSingleAccountDraft();
         ProfileProxyBox.Text = AccountProxyBox.Text;
-        await ProfileAuthBrowser_Click(sender, e);
+        await OpenProfileBrowserAsync();
         AccountProxyStatusText.Text = ProfileProxyStatusText.Text;
     }
 
@@ -594,7 +594,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { AccountProxyStatusText.Text = ex.Message; }
     }
 
-    private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e)
+    private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e) => await OpenProfileBrowserAsync();
+
+    private async Task OpenProfileBrowserAsync()
     {
         var profileId = BrowserProfileId;
         if (string.IsNullOrWhiteSpace(profileId)) { ProfileProxyStatusText.Text = "Сначала создай или выбери профиль."; return; }
