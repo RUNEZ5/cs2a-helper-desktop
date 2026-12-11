@@ -1065,7 +1065,8 @@ public partial class MainWindow : Window
         {
             var profileId = CredentialStore.GetActiveAccount()?.Id;
             await _raffleService.GetRoundAsync(Catalog.Lotteries[0].Id, jwt, default, profileId);
-            RefreshRaffleTimerLabels();
+            if (CredentialStore.GetActiveAccount()?.Id != profileId) return;
+            RefreshRaffleTimerLabels(profileId);
         }
         catch (Exception ex)
         {
@@ -1074,13 +1075,14 @@ public partial class MainWindow : Window
         finally { _raffleStateRefreshInProgress = false; }
     }
 
-    private void RefreshRaffleTimerLabels()
+    private void RefreshRaffleTimerLabels(string? profileId = null)
     {
+        profileId ??= CredentialStore.GetActiveAccount()?.Id;
         var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < _raffleCards.Count; i++)
         {
             var item = _raffleCards[i];
-            var round = _raffleService.GetCachedRound(item.Id);
+            var round = _raffleService.GetCachedRound(item.Id, profileId);
             var label = "ОЖИДАНИЕ ДАННЫХ";
             if (round is not null)
             {
