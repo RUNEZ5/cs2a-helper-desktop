@@ -474,6 +474,7 @@ public partial class MainWindow : Window
 
         try
         {
+            var wasConnected = !string.IsNullOrWhiteSpace(CredentialStore.Load());
             CredentialStore.Save(token);
             JwtTokenBox.Clear();
             RefreshAccountsList();
@@ -482,6 +483,7 @@ public partial class MainWindow : Window
             _logger.Write("account", "JWT сохранён локально с защитой DPAPI", "ok");
             FooterStatusText.Text = "Аккаунт подключён";
             await LinkCurrentAccountAsync("ручное подключение JWT");
+            if (!wasConnected) ApplyAutomationSettings();
         }
         catch (Exception ex)
         {
@@ -1236,6 +1238,7 @@ public partial class MainWindow : Window
             var username = payload.RootElement.TryGetProperty("username", out var nameValue) ? nameValue.GetString() : "";
             if (string.IsNullOrWhiteSpace(token) || !token.StartsWith("eyJ", StringComparison.Ordinal)) return;
 
+            var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
             CredentialStore.SaveForProfile(_authBrowserProfileId, token, username);
             RefreshAccountsList();
             var active = CredentialStore.GetActiveAccount();
@@ -1243,6 +1246,7 @@ public partial class MainWindow : Window
                 ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                 : $"Подключён аккаунт {username}. JWT зашифрован локально.");
             await LinkCurrentAccountAsync("авторизация в отдельном браузере профиля");
+            if (!hadToken) ApplyAutomationSettings();
             await CopyAuthCookiesToChatAsync();
             ProfileProxyStatusText.Text = "Авторизация успешна. JWT и cookies сохранены для активного профиля.";
             _logger.Write("account", $"Сессия CS2A сохранена для профиля {active?.DisplayName ?? "CS2A"}", "ok");
@@ -1253,6 +1257,10 @@ public partial class MainWindow : Window
     private async Task EnsureBrowserAsync()
     {
         if (_browserReady) return;
+        var activeProfileId = CredentialStore.GetActiveAccount()?.Id;
+        if (!string.IsNullOrWhiteSpace(activeProfileId) &&
+            (!_authBrowserReady || _authBrowserProfileId != activeProfileId))
+            await EnsureAuthBrowserAsync();
         try
         {
             if (_siteBrowser is null)
@@ -1350,6 +1358,7 @@ public partial class MainWindow : Window
                     if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
                     {
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
+                        var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
                         var activeProfileId = CredentialStore.GetActiveAccount()?.Id;
                         if (!string.IsNullOrWhiteSpace(activeProfileId))
                             CredentialStore.SaveForProfile(activeProfileId, token, username);
@@ -1361,6 +1370,7 @@ public partial class MainWindow : Window
                             ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
                             : $"Подключён аккаунт {username}. JWT зашифрован локально.");
                         await LinkCurrentAccountAsync("авторизация во встроенном браузере");
+                        if (!hadToken) ApplyAutomationSettings();
                         await CopyAuthCookiesToChatAsync();
                         _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
                     }
