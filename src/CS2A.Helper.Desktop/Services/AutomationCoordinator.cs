@@ -19,7 +19,6 @@ public sealed class AutomationCoordinator : IDisposable
     private readonly LocalSettings _settings;
     private readonly SemaphoreSlim _raffleQueue = new(1, 1);
     private readonly object _sync = new();
-    private readonly object _settingsSync = new();
     private CancellationTokenSource? _farmCts;
     private CancellationTokenSource? _raffleCts;
     private DateTimeOffset? _farmNext;
@@ -92,7 +91,7 @@ public sealed class AutomationCoordinator : IDisposable
 
         var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
         var enabledNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        lock (_settingsSync)
+        lock (_settings)
         {
             if (profileId != "default")
             {
@@ -158,7 +157,7 @@ public sealed class AutomationCoordinator : IDisposable
         cts?.Cancel();
         if (clearEnableTimes && profileId is not null)
         {
-            lock (_settingsSync)
+            lock (_settings)
             {
                 foreach (var lottery in Catalog.Lotteries)
                 {
@@ -242,7 +241,7 @@ public sealed class AutomationCoordinator : IDisposable
                             long enabledAtMs;
                             string? terminalRound;
                             string? pendingRound;
-                            lock (_settingsSync)
+                            lock (_settings)
                             {
                                 enabledAtMs = _settings.RaffleEnabledAtUtc.TryGetValue(key, out var savedAt)
                                     ? savedAt : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -264,7 +263,7 @@ public sealed class AutomationCoordinator : IDisposable
                             }
                             else if (DateTimeOffset.UtcNow >= dueAt && round.StartAt >= dueAt && terminalRound != round.Id)
                             {
-                                lock (_settingsSync)
+                                lock (_settings)
                                 {
                                     _settings.RafflePendingRounds[key] = round.Id;
                                     _settings.Save();
@@ -326,7 +325,7 @@ public sealed class AutomationCoordinator : IDisposable
             var result = await _raffles.JoinAsync(lottery, jwt, token, profileId);
             if (result.Retryable) return true;
 
-            lock (_settingsSync)
+            lock (_settings)
             {
                 _settings.RaffleTerminalRounds[key] = round.Id;
                 _settings.RafflePendingRounds.Remove(key);
