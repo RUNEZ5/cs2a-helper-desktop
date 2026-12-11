@@ -562,7 +562,22 @@ public partial class MainWindow : Window
         ShowPage("Accounts");
     }
 
-    private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e) => await EnsureAuthBrowserAsync();
+    private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e)
+    {
+        var profileId = BrowserProfileId;
+        if (string.IsNullOrWhiteSpace(profileId)) { ProfileProxyStatusText.Text = "Сначала создай или выбери профиль."; return; }
+        var proxy = ProfileProxyBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(proxy)) { ProfileProxyStatusText.Text = "Сначала введи прокси. Браузер без прокси не запускается."; return; }
+        try
+        {
+            _ = ProxyEndpoint.Parse(proxy);
+            if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Профиль не найден.");
+            _api.InvalidateProfile(profileId);
+            ProfileProxyStatusText.Text = "Прокси сохранён. Запускаю изолированный браузер…";
+            await EnsureAuthBrowserAsync();
+        }
+        catch (Exception ex) { ProfileProxyStatusText.Text = $"Не удалось открыть браузер: {ex.Message}"; }
+    }
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
     {
@@ -1451,10 +1466,12 @@ public partial class MainWindow : Window
         catch (Exception ex) { _logger.Write("account", $"Ошибка захвата сессии: {ex.Message}", "bad"); }
     }
 
-    private async Task EnsureBrowserAsync()
+    private Task EnsureBrowserAsync()
     {
-        await EnsureAuthBrowserAsync();
-        _browserReady = _authBrowserReady;
+        _browserReady = _authBrowserReady && _authBrowser?.CoreWebView2 is not null;
+        if (!_browserReady)
+            SpamStateText.Text = "Сначала открой браузер в разделе «Профили» (или «Аккаунт») — чат использует эту сессию и не запускает браузер сам.";
+        return Task.CompletedTask;
     }
 
     private async void Browser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
