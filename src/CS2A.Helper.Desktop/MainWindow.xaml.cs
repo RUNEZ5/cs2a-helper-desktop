@@ -810,7 +810,7 @@ public partial class MainWindow : Window
         FarmStatusText.Text = "Проверяю состояние фермы и ежедневное яйцо…";
         try
         {
-            var result = await _farmService.ClaimOpenDailyEggAsync(jwt, FarmAutoSellCheck.IsChecked == true);
+            var result = await _farmService.ClaimOpenDailyEggAsync(jwt, FarmAutoSellCheck.IsChecked == true, default, CredentialStore.GetActiveAccount()?.Id);
             FarmStatusText.Text = result.Message;
             FooterStatusText.Text = result.Success ? "Ферма / действие завершено" : "Ферма / проверь результат";
         }
@@ -892,7 +892,8 @@ public partial class MainWindow : Window
         _raffleStateRefreshInProgress = true;
         try
         {
-            await _raffleService.GetRoundAsync(Catalog.Lotteries[0].Id, jwt);
+            var profileId = CredentialStore.GetActiveAccount()?.Id;
+            await _raffleService.GetRoundAsync(Catalog.Lotteries[0].Id, jwt, default, profileId);
             RefreshRaffleTimerLabels();
         }
         catch (Exception ex)
@@ -958,7 +959,7 @@ public partial class MainWindow : Window
         RafflesStatusText.Text = $"Отправляю заявку: {lottery.Name}…";
         try
         {
-            var result = await _raffleService.JoinAsync(lottery, jwt);
+            var result = await _raffleService.JoinAsync(lottery, jwt, default, CredentialStore.GetActiveAccount()?.Id);
             RafflesStatusText.Text = $"{lottery.Name}: {result.Message}";
             FooterStatusText.Text = result.Success ? "Заявка отправлена" : "Участие отклонено";
         }
