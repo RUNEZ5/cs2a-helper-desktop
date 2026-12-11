@@ -721,8 +721,13 @@ public partial class MainWindow : Window
         _settings.FarmAutoClaim = false;
         _settings.RafflesAutoJoin = false;
         // Keep the selected raffle list as a preference; only stop execution while switching profiles.
-        FarmAutoClaimCheck.IsChecked = false;
-        RafflesAutoCheck.IsChecked = false;
+        _loadingProfileSettings = true;
+        try
+        {
+            FarmAutoClaimCheck.IsChecked = false;
+            RafflesAutoCheck.IsChecked = false;
+        }
+        finally { _loadingProfileSettings = false; }
         _settings.Save();
         RefreshRaffleAutoButtons();
     }
