@@ -10,6 +10,7 @@ public sealed record AccountProfile(string Id, string Username, DateTimeOffset A
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Username) ? "Аккаунт CS2A" : Username;
     [JsonIgnore] public string ProxyUrl { get; init; } = "";
+    [JsonIgnore] public bool ProxyDecryptionFailed { get; init; }
     public string ProxyProtected { get; init; } = "";
 }
 
@@ -58,7 +59,7 @@ public static class AccountStore
             var protectedValue = string.IsNullOrWhiteSpace(value)
                 ? ""
                 : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
-            state.Accounts[index] = state.Accounts[index] with { ProxyUrl = value, ProxyProtected = protectedValue };
+            state.Accounts[index] = state.Accounts[index] with { ProxyUrl = value, ProxyProtected = protectedValue, ProxyDecryptionFailed = false };
             SaveState(state);
             return true;
         }
@@ -200,7 +201,7 @@ public static class AccountStore
                         : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(account.ProxyProtected), null, DataProtectionScope.CurrentUser));
                     return account with { ProxyUrl = proxy };
                 }
-                catch { return account with { ProxyUrl = "" }; }
+                catch { return account with { ProxyUrl = "", ProxyDecryptionFailed = true }; }
             }).ToList();
             return state;
         }
