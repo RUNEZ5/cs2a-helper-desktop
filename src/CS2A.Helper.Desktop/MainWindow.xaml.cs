@@ -233,12 +233,12 @@ public partial class MainWindow : Window
 
     private void DisableProfileAutomation(string? profileId)
     {
-        if (string.IsNullOrWhiteSpace(profileId)) return;
-        if (_settings.ProfileAutomation.TryGetValue(profileId, out var profileSettings))
+        var key = string.IsNullOrWhiteSpace(profileId) ? "default" : profileId;
+        if (_settings.ProfileAutomation.TryGetValue(key, out var profileSettings))
         {
             profileSettings.FarmAutoClaim = false;
             profileSettings.RafflesAutoJoin = false;
-            _settings.ProfileAutomation[profileId] = profileSettings;
+            _settings.ProfileAutomation[key] = profileSettings;
         }
         _settings.FarmAutoClaim = false;
         _settings.RafflesAutoJoin = false;
