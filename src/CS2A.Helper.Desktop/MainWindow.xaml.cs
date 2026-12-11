@@ -543,7 +543,7 @@ public partial class MainWindow : Window
         MainScroll.ScrollToTop();
 
         if (key == "Account") { JwtTokenBox.Text = CredentialStore.Load() ?? ""; AccountProxyBox.Text = CredentialStore.GetActiveAccount()?.ProxyUrl ?? ""; }
-        if (key == "Accounts") { RefreshAccountsList(); LoadActiveProfileProxy(); }
+        if (key == "Accounts") { RefreshAccountsList(_pendingProfileId); LoadActiveProfileProxy(); }
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
             TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
     }
