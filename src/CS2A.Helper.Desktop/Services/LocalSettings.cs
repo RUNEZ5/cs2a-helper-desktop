@@ -8,6 +8,7 @@ public sealed class ProfileAutomationSettings
     public bool FarmAutoClaim { get; set; }
     public bool FarmAutoSell { get; set; }
     public bool RafflesAutoJoin { get; set; }
+    public int SpamIntervalSeconds { get; set; } = 5;
     public List<int> AutoRaffleIds { get; set; } = [];
 }
 
