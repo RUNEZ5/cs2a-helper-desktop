@@ -227,6 +227,7 @@ public partial class MainWindow : Window
             FarmAutoClaim = _settings.FarmAutoClaim,
             FarmAutoSell = _settings.FarmAutoSell,
             RafflesAutoJoin = _settings.RafflesAutoJoin,
+            SpamIntervalSeconds = _settings.SpamIntervalSeconds,
             AutoRaffleIds = _settings.AutoRaffleIds.ToList()
         };
     }
@@ -258,6 +259,7 @@ public partial class MainWindow : Window
                     FarmAutoClaim = defaults.FarmAutoClaim,
                     FarmAutoSell = defaults.FarmAutoSell,
                     RafflesAutoJoin = defaults.RafflesAutoJoin,
+                    SpamIntervalSeconds = defaults.SpamIntervalSeconds,
                     AutoRaffleIds = defaults.AutoRaffleIds?.ToList() ?? []
                 };
                 _settings.ProfileAutomation.Remove("default");
@@ -269,6 +271,7 @@ public partial class MainWindow : Window
                     FarmAutoClaim = _settings.FarmAutoClaim,
                     FarmAutoSell = _settings.FarmAutoSell,
                     RafflesAutoJoin = _settings.RafflesAutoJoin,
+                    SpamIntervalSeconds = _settings.SpamIntervalSeconds,
                     AutoRaffleIds = _settings.AutoRaffleIds.ToList()
                 };
             }
@@ -282,6 +285,7 @@ public partial class MainWindow : Window
         _settings.FarmAutoClaim = profileSettings.FarmAutoClaim;
         _settings.FarmAutoSell = profileSettings.FarmAutoSell;
         _settings.RafflesAutoJoin = profileSettings.RafflesAutoJoin;
+        _settings.SpamIntervalSeconds = Math.Clamp(profileSettings.SpamIntervalSeconds, 1, 86400);
         _settings.AutoRaffleIds = profileSettings.AutoRaffleIds?.ToList() ?? [];
 
         _loadingProfileSettings = true;
@@ -290,6 +294,8 @@ public partial class MainWindow : Window
             FarmAutoClaimCheck.IsChecked = _settings.FarmAutoClaim;
             FarmAutoSellCheck.IsChecked = _settings.FarmAutoSell;
             RafflesAutoCheck.IsChecked = _settings.RafflesAutoJoin;
+            SpamIntervalSettingsBox.Text = _settings.SpamIntervalSeconds.ToString();
+            SpamIntervalBox.Text = _settings.SpamIntervalSeconds.ToString();
         }
         finally { _loadingProfileSettings = false; }
 
@@ -1589,6 +1595,7 @@ public partial class MainWindow : Window
 
         StopSpamLoop("Перезапуск цикла отправки");
         _settings.SpamIntervalSeconds = ParseBounded(SpamIntervalBox.Text, 1, 86400, 5);
+        SaveActiveProfileSettings();
         _settings.Save();
 
         try
