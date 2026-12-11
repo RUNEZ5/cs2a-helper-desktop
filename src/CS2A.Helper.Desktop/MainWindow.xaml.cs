@@ -695,9 +695,13 @@ public partial class MainWindow : Window
         RefreshAccountsList(profile.Id);
         var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
         if (isActiveProfile) ResetBrowserForAccount();
+        var endpoint = ProxyEndpoint.Parse(value);
+        var browserProxyNote = endpoint is { IsSocks: true, HasCredentials: true }
+            ? " Важно: SOCKS-авторизация с логином/паролем работает для API; WebView2 не передаёт эти SOCKS-учётные данные."
+            : "";
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
             ? $"Прокси удалён для {profile.DisplayName}. Профиль использует прямое соединение."
-            : $"Прокси сохранён для {profile.DisplayName}. API и браузер применят его при следующем запуске сессии.";
+            : $"Прокси сохранён для {profile.DisplayName}. API и браузер применят его при следующем запуске сессии.{browserProxyNote}";
         _logger.Write("account", string.IsNullOrWhiteSpace(value)
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
