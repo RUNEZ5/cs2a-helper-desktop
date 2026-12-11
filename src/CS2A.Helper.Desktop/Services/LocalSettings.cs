@@ -14,6 +14,8 @@ public sealed class LocalSettings
     public bool RafflesAutoJoin { get; set; }
     public List<int> AutoRaffleIds { get; set; } = [];
     public Dictionary<string, long> RaffleEnabledAtUtc { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> RaffleTerminalRounds { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> RafflePendingRounds { get; set; } = new(StringComparer.Ordinal);
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool NotificationsEnabled { get; set; } = true;
