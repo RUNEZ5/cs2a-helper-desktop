@@ -89,26 +89,29 @@ public sealed class Cs2aApiClient : IDisposable
 
     private static HttpClient CreateClient(string proxyUrl, TimeSpan timeout)
     {
-        var handler = new HttpClientHandler
+        var endpoint = ProxyEndpoint.Parse(proxyUrl);
+        var handler = new SocketsHttpHandler
         {
             UseCookies = false,
-            UseProxy = !string.IsNullOrWhiteSpace(proxyUrl),
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
+            UseProxy = endpoint is not null && !endpoint.IsSocks,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+            ConnectTimeout = timeout
         };
-        if (!string.IsNullOrWhiteSpace(proxyUrl))
+
+        if (endpoint is { IsSocks: true } socks)
         {
-            if (!Uri.TryCreate(proxyUrl.Trim(), UriKind.Absolute, out var proxyUri) ||
-                (proxyUri.Scheme != Uri.UriSchemeHttp && proxyUri.Scheme != Uri.UriSchemeHttps))
-                throw new UriFormatException("Укажи HTTP/HTTPS прокси в формате http://host:port.");
-            var credentials = string.IsNullOrEmpty(proxyUri.UserInfo) ? null : proxyUri.UserInfo.Split(':', 2);
-            var cleanBuilder = new UriBuilder(proxyUri) { UserName = "", Password = "" };
-            var proxy = new WebProxy(cleanBuilder.Uri);
-            if (credentials is { Length: > 0 })
-                proxy.Credentials = new NetworkCredential(
-                    Uri.UnescapeDataString(credentials[0]),
-                    credentials.Length > 1 ? Uri.UnescapeDataString(credentials[1]) : "");
+            // SOCKS4/4a/5 are handled at the socket layer so TLS remains end-to-end.
+            handler.ConnectCallback = (context, token) =>
+                ProxyEndpoint.ConnectSocksAsync(socks, context.DnsEndPoint, token);
+        }
+        else if (endpoint is not null)
+        {
+            var proxy = new WebProxy(new Uri(endpoint.Address));
+            if (endpoint.HasCredentials)
+                proxy.Credentials = new NetworkCredential(endpoint.Username, endpoint.Password ?? "");
             handler.Proxy = proxy;
         }
+
         return new HttpClient(handler, disposeHandler: true) { Timeout = timeout };
     }
 
