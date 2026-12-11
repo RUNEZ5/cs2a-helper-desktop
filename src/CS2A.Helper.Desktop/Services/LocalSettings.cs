@@ -35,9 +35,12 @@ public sealed class LocalSettings
 
     public void Save()
     {
-        Directory.CreateDirectory(Folder);
-        var temp = FilePath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
-        File.Move(temp, FilePath, true);
+        lock (this)
+        {
+            Directory.CreateDirectory(Folder);
+            var temp = FilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
+            File.Move(temp, FilePath, true);
+        }
     }
 }
