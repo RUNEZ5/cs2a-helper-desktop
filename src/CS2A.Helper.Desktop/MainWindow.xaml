@@ -408,8 +408,8 @@
           <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,10" Padding="18">
            <StackPanel>
             <TextBlock Text="ПРОКСИ ВЫБРАННОГО ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
-            <TextBlock Text="Выбери профиль слева: прокси будет сохранён только для него и применится к его API и WebView2-сессии после активации." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
-            <TextBox x:Name="ProfileProxyBox" Height="40" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="http://login:password@host:port"/>
+            <TextBlock Text="Поддерживаются HTTP, HTTPS, SOCKS4/4a и SOCKS5. Можно указать host:port (по умолчанию HTTP), user:pass@host:port или host:port:user:pass." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
+            <TextBox x:Name="ProfileProxyBox" Height="40" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="212.47.232.28:80 | http://login:password@host:port | socks5://login:password@host:1080 | socks4://host:1080"/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,5">
              <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
              <Button Content="ПРОВЕРИТЬ СОЕДИНЕНИЕ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
