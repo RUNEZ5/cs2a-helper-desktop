@@ -58,7 +58,11 @@ public partial class MainWindow : Window
     private WebView2CompositionControl? _authBrowser;
     private bool _authBrowserReady;
     private string? _authBrowserProfileId;
-    private WebView2CompositionControl SiteBrowser => _siteBrowser ?? throw new InvalidOperationException("Браузер ещё не создан.");
+    private string? _pendingProfileId;
+    private string? _pendingRegistrationJwt;
+    private string? _pendingRegistrationUsername;
+    private string? BrowserProfileId => _pendingProfileId ?? CredentialStore.GetActiveAccount()?.Id;
+    private WebView2CompositionControl SiteBrowser => _authBrowser ?? throw new InvalidOperationException("Браузер профиля ещё не открыт.");
     private string ChatTemplateSecretKey => "chat-template:" + (CredentialStore.GetActiveAccount()?.Id ?? "default");
 
     private readonly LicenseResult? _license;
@@ -538,7 +542,6 @@ public partial class MainWindow : Window
         }
         MainScroll.ScrollToTop();
 
-        if (key == "Spam") _ = EnsureBrowserAsync();
         if (key == "Account") JwtTokenBox.Text = CredentialStore.Load() ?? "";
         if (key == "Accounts") { RefreshAccountsList(); LoadActiveProfileProxy(); }
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
@@ -557,7 +560,6 @@ public partial class MainWindow : Window
     private void OpenBrowserLogin_Click(object sender, RoutedEventArgs e)
     {
         ShowPage("Accounts");
-        _ = EnsureAuthBrowserAsync();
     }
 
     private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e) => await EnsureAuthBrowserAsync();
@@ -705,8 +707,7 @@ public partial class MainWindow : Window
         _logger.Write("account", string.IsNullOrWhiteSpace(value)
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
-        if (isActiveProfile && SpamPage.Visibility == Visibility.Visible) _ = EnsureBrowserAsync();
-        if (isActiveProfile && AccountsPage.Visibility == Visibility.Visible) _ = EnsureAuthBrowserAsync();
+        if (isActiveProfile || _pendingProfileId == profile.Id) ResetAuthBrowserForAccount();
     }
 
     private async void ProfileProxyTest_Click(object sender, RoutedEventArgs e)
@@ -787,12 +788,16 @@ public partial class MainWindow : Window
     private void ResetAuthBrowserForAccount()
     {
         _authBrowserReady = false;
+        _browserReady = false;
         _authBrowserProfileId = null;
         if (_authBrowser is null) return;
         try
         {
             if (_authBrowser.CoreWebView2 is not null)
+            {
                 _authBrowser.CoreWebView2.WebMessageReceived -= AuthBrowser_WebMessageReceived;
+                _authBrowser.CoreWebView2.WebMessageReceived -= Browser_WebMessageReceived;
+            }
             ProfileAuthBrowserHost.Children.Remove(_authBrowser);
             _authBrowser.Dispose();
         }
@@ -803,29 +808,41 @@ public partial class MainWindow : Window
         finally { _authBrowser = null; }
     }
 
-    private async void AccountAdd_Click(object sender, RoutedEventArgs e)
+    private void AccountAdd_Click(object sender, RoutedEventArgs e)
     {
         if (!MultiAccountEnabled && CredentialStore.GetAccounts().Count > 0)
         {
-            MessageBox.Show(this, "Добавление нескольких аккаунтов доступно на подходящем тарифе. Проверь статус подписки.", "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
+            MessageBox.Show(this, "Добавление нескольких аккаунтов доступно на подходящем тарифе.", "Мультиаккаунт", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowPage("Account"); return;
         }
+        if (_pendingProfileId is not null) { MessageBox.Show(this, "Сначала заверши текущую регистрацию кнопкой «Запомнить регистрацию».", "Регистрация профиля", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        var draft = AccountStore.CreatePendingAccount();
+        _pendingProfileId = draft.Id; _pendingRegistrationJwt = null; _pendingRegistrationUsername = null;
+        ResetAuthBrowserForAccount(); RefreshAccountsList(draft.Id); LoadActiveProfileProxy();
+        ProfileProxyStatusText.Text = "Черновик создан. Введи прокси, сохрани его, затем нажми «Открыть браузер с прокси».";
+        SetAccountStatus("Регистрация профиля", "Текущий активный аккаунт не изменён до сохранения регистрации.");
+        _logger.Write("account", "Создан черновик регистрации без переключения активного аккаунта.", "info"); ShowPage("Accounts");
+    }
 
-        var hadProfiles = CredentialStore.GetAccounts().Count > 0;
-        var previousProfileId = CredentialStore.GetActiveAccount()?.Id;
-        SaveActiveProfileSettings();
-        DisableProfileAutomation(previousProfileId);
-        StopAccountBoundAutomation();
-        var profile = CredentialStore.CreateAccount();
-        LoadActiveProfileSettings(migrateDefault: !hadProfiles);
-        LoadProtectedFields();
-        JwtTokenBox.Clear();
-        ResetBrowserForAccount();
-        RefreshAccountsList();
-        SetAccountStatus("Новый профиль", $"Выполнен переход на профиль {profile.DisplayName}. Войди в нужный аккаунт CS2A.");
-        _logger.Write("account", $"Создан профиль {profile.DisplayName}", "ok");
-        ShowPage("Accounts");
-        await EnsureAuthBrowserAsync();
+    private async void SaveRegistration_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_pendingProfileId) || string.IsNullOrWhiteSpace(_pendingRegistrationJwt))
+        { ProfileProxyStatusText.Text = "Сначала открой браузер через заданный прокси и выполни вход/регистрацию. JWT ещё не получен."; return; }
+        var profileId = _pendingProfileId;
+        try
+        {
+            var proxy = ProfileProxyBox.Text.Trim(); _ = ProxyEndpoint.Parse(proxy);
+            if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Черновик профиля не найден.");
+            var saved = CredentialStore.SaveForProfile(profileId, _pendingRegistrationJwt, _pendingRegistrationUsername);
+            if (saved is null || !CredentialStore.SetActive(profileId)) throw new InvalidOperationException("Не удалось сохранить регистрацию профиля.");
+            _pendingProfileId = null; _pendingRegistrationJwt = null; _pendingRegistrationUsername = null;
+            _api.InvalidateProfile(profileId); ResetAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
+            await LinkCurrentAccountAsync("сохранение новой регистрации");
+            SetAccountStatus("Профиль активирован", $"Регистрация сохранена: {saved.DisplayName}. Прокси и авторизация закреплены за профилем.");
+            ProfileProxyStatusText.Text = "Регистрация сохранена. Этот профиль теперь активен; браузер открывается только вручную.";
+            _logger.Write("account", $"Регистрация сохранена и активирована: {saved.DisplayName}", "ok");
+        }
+        catch (Exception ex) { ProfileProxyStatusText.Text = $"Не удалось сохранить регистрацию: {ex.Message}"; _logger.Write("account", $"Сохранение регистрации: {ex.Message}", "bad"); }
     }
 
     private async void AccountSwitch_Click(object sender, RoutedEventArgs e)
@@ -868,15 +885,7 @@ public partial class MainWindow : Window
             await LinkCurrentAccountAsync("переключение профиля");
         _logger.Write("account", $"Активный профиль изменён: {selected.DisplayName}", "ok");
         FooterStatusText.Text = $"Профиль: {selected.DisplayName}";
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            ShowPage("Accounts");
-            await EnsureAuthBrowserAsync();
-        }
-        else
-        {
-            ShowPage("Accounts");
-        }
+        ShowPage("Accounts");
     }
 
     private void DeleteProfileLocalData(string profileId)
@@ -1281,7 +1290,7 @@ public partial class MainWindow : Window
 
     private async Task EnsureAuthBrowserAsync()
     {
-        var accountId = CredentialStore.GetActiveAccount()?.Id;
+        var accountId = BrowserProfileId;
         if (string.IsNullOrWhiteSpace(accountId))
         {
             ProfileProxyStatusText.Text = "Сначала создай профиль CS2A.";
@@ -1309,6 +1318,7 @@ public partial class MainWindow : Window
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, options);
             await browser.EnsureCoreWebView2Async(environment);
             browser.CoreWebView2.WebMessageReceived += AuthBrowser_WebMessageReceived;
+            browser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
             ConfigureProxyAuthentication(browser.CoreWebView2, proxyUrl);
             browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -1340,9 +1350,10 @@ public partial class MainWindow : Window
             if (!await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45)))
                 throw new InvalidOperationException("Сайт не завершил загрузку в браузере авторизации.");
 
-            if (!ReferenceEquals(_authBrowser, browser) || CredentialStore.GetActiveAccount()?.Id != accountId) return;
+            if (!ReferenceEquals(_authBrowser, browser) || BrowserProfileId != accountId) return;
             _authBrowserReady = true;
-            ProfileProxyStatusText.Text = "Браузер авторизации готов. Войди в нужный аккаунт CS2A.";
+            _browserReady = true;
+            ProfileProxyStatusText.Text = "Браузер готов. Выполни регистрацию/вход, затем нажми «Запомнить регистрацию».";
         }
         catch (Exception ex)
         {
@@ -1401,7 +1412,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (_authBrowserProfileId is null || _authBrowserProfileId != CredentialStore.GetActiveAccount()?.Id) return;
+            if (_authBrowserProfileId is null || _authBrowserProfileId != BrowserProfileId) return;
             using var doc = JsonDocument.Parse(e.TryGetWebMessageAsString());
             var root = doc.RootElement;
             if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != "emit" ||
@@ -1412,6 +1423,14 @@ public partial class MainWindow : Window
             var username = payload.RootElement.TryGetProperty("username", out var nameValue) ? nameValue.GetString() : "";
             if (string.IsNullOrWhiteSpace(token) || !token.StartsWith("eyJ", StringComparison.Ordinal)) return;
 
+            if (_pendingProfileId == _authBrowserProfileId)
+            {
+                _pendingRegistrationJwt = token;
+                _pendingRegistrationUsername = username;
+                ProfileProxyStatusText.Text = "Авторизация обнаружена. Проверь аккаунт и нажми «Запомнить регистрацию», чтобы сохранить и активировать профиль.";
+                _logger.Write("account", "Получен JWT для черновика регистрации; активный профиль не изменён.", "ok");
+                return;
+            }
             var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
             CredentialStore.SaveForProfile(_authBrowserProfileId, token, username);
             JwtTokenBox.Clear();
@@ -1426,8 +1445,7 @@ public partial class MainWindow : Window
                 LoadActiveProfileSettings(migrateDefault: true);
                 ApplyAutomationSettings();
             }
-            await CopyAuthCookiesToChatAsync();
-            ProfileProxyStatusText.Text = "Авторизация успешна. JWT и cookies сохранены для активного профиля.";
+            ProfileProxyStatusText.Text = "Авторизация успешна. Данные профиля сохранены локально."
             _logger.Write("account", $"Сессия CS2A сохранена для профиля {active?.DisplayName ?? "CS2A"}", "ok");
         }
         catch (Exception ex) { _logger.Write("account", $"Ошибка захвата сессии: {ex.Message}", "bad"); }
@@ -1435,79 +1453,8 @@ public partial class MainWindow : Window
 
     private async Task EnsureBrowserAsync()
     {
-        if (_browserReady) return;
-        var activeProfileId = CredentialStore.GetActiveAccount()?.Id;
-        if (!string.IsNullOrWhiteSpace(activeProfileId) &&
-            (!_authBrowserReady || _authBrowserProfileId != activeProfileId))
-            await EnsureAuthBrowserAsync();
-        try
-        {
-            if (_siteBrowser is null)
-            {
-                _siteBrowser = new WebView2CompositionControl
-                {
-                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
-                };
-                SiteBrowserHost.Children.Clear();
-                SiteBrowserHost.Children.Add(_siteBrowser);
-            }
-
-            var accountId = CredentialStore.GetActiveAccount()?.Id ?? "unlinked";
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CS2A Helper", "WebView2", accountId);
-            Directory.CreateDirectory(profile);
-            var proxyUrl = AccountStore.GetProxy(accountId);
-            var environmentOptions = CreateWebView2EnvironmentOptions(proxyUrl);
-            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, environmentOptions);
-            await SiteBrowser.EnsureCoreWebView2Async(environment);
-            SiteBrowser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
-            ConfigureProxyAuthentication(SiteBrowser.CoreWebView2, proxyUrl);
-            await CopyAuthCookiesToChatAsync();
-            SiteBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-            SiteBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
-
-            const string bridge = """
-                (() => {
-                  if (window.AndroidBridge) return;
-                  window.AndroidBridge = {
-                    emit: (type, json) => window.chrome.webview.postMessage(JSON.stringify({kind:'emit', type:String(type), json:String(json || '{}')})),
-                    resolve: (reqId, json) => window.chrome.webview.postMessage(JSON.stringify({kind:'resolve', reqId:Number(reqId), json:String(json || '{}')}))
-                  };
-                })();
-                """;
-            await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
-            var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
-            if (!File.Exists(injectionPath))
-                throw new FileNotFoundException("Не найден модуль инъекции чата.", injectionPath);
-            var injection = await File.ReadAllTextAsync(injectionPath);
-            await SiteBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(injection);
-
-            var template = LocalSecretStore.Load(ChatTemplateSecretKey);
-            if (!string.IsNullOrWhiteSpace(template))
-                await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
-
-            _browserNavigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? navigationHandler = null;
-            navigationHandler = (_, args) =>
-            {
-                SiteBrowser.CoreWebView2.NavigationCompleted -= navigationHandler;
-                _browserNavigation?.TrySetResult(args.IsSuccess);
-            };
-            SiteBrowser.CoreWebView2.NavigationCompleted += navigationHandler;
-            SiteBrowser.Source = new Uri("https://cs2a.run");
-            var loaded = await _browserNavigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
-            if (!loaded) throw new InvalidOperationException("Сайт не завершил загрузку во встроенном браузере.");
-            _browserReady = true;
-            var savedTemplate = LocalSecretStore.Load(ChatTemplateSecretKey);
-            if (!string.IsNullOrWhiteSpace(savedTemplate))
-                await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(savedTemplate)});");
-            SpamStateText.Text = "Браузер готов. Войди в аккаунт и открой чат.";
-        }
-        catch (Exception ex)
-        {
-            SpamStateText.Text = $"WebView2 недоступен: {ex.Message}";
-            _logger.Write("spam", $"WebView2: {ex.Message}", "bad");
-        }
+        await EnsureAuthBrowserAsync();
+        _browserReady = _authBrowserReady;
     }
 
     private async void Browser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
@@ -1537,6 +1484,7 @@ public partial class MainWindow : Window
                     if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
                     {
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
+                        if (_pendingProfileId is not null && _authBrowserProfileId == _pendingProfileId) break;
                         var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
                         var activeProfileId = CredentialStore.GetActiveAccount()?.Id;
                         if (!string.IsNullOrWhiteSpace(activeProfileId))
