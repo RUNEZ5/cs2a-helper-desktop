@@ -54,7 +54,6 @@ public partial class MainWindow : Window
     private bool _browserReady;
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
-    private WebView2CompositionControl? _siteBrowser;
     private WebView2CompositionControl? _authBrowser;
     private bool _authBrowserReady;
     private string? _authBrowserProfileId;
@@ -63,7 +62,7 @@ public partial class MainWindow : Window
     private string? _pendingRegistrationUsername;
     private string? BrowserProfileId => _pendingProfileId ?? CredentialStore.GetActiveAccount()?.Id;
     private WebView2CompositionControl SiteBrowser => _authBrowser ?? throw new InvalidOperationException("Браузер профиля ещё не открыт.");
-    private string ChatTemplateSecretKey => "chat-template:" + (CredentialStore.GetActiveAccount()?.Id ?? "default");
+    private string ChatTemplateSecretKey => "chat-template:" + (BrowserProfileId ?? "default");
 
     private readonly LicenseResult? _license;
     public bool MultiAccountEnabled => _license?.MultiAccountEnabled == true;
@@ -778,26 +777,8 @@ public partial class MainWindow : Window
     private void ResetBrowserForAccount()
     {
         ResetAuthBrowserForAccount();
-        _browserReady = false;
         _browserNavigation?.TrySetCanceled();
         _browserNavigation = null;
-        if (_siteBrowser is null) return;
-
-        try
-        {
-            if (_siteBrowser.CoreWebView2 is not null)
-                _siteBrowser.CoreWebView2.WebMessageReceived -= Browser_WebMessageReceived;
-            SiteBrowserHost.Children.Remove(_siteBrowser);
-            _siteBrowser.Dispose();
-        }
-        catch (Exception ex)
-        {
-            _logger.Write("account", $"Не удалось закрыть браузерный профиль: {ex.Message}", "warning");
-        }
-        finally
-        {
-            _siteBrowser = null;
-        }
     }
 
     private void ResetAuthBrowserForAccount()
@@ -1398,29 +1379,6 @@ public partial class MainWindow : Window
             args.Response.UserName = endpoint.Username ?? "";
             args.Response.Password = endpoint.Password ?? "";
         };
-    }
-
-    private async Task CopyAuthCookiesToChatAsync()
-    {
-        if (_authBrowser?.CoreWebView2 is null || _siteBrowser?.CoreWebView2 is null) return;
-        try
-        {
-            foreach (var url in new[] { "https://cs2a.run", "https://onemails.net" })
-            {
-                var cookies = await _authBrowser.CoreWebView2.CookieManager.GetCookiesAsync(url);
-                foreach (var cookie in cookies)
-                {
-                    var copy = _siteBrowser.CoreWebView2.CookieManager.CreateCookie(
-                        cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
-                    copy.Expires = cookie.Expires;
-                    copy.IsHttpOnly = cookie.IsHttpOnly;
-                    copy.IsSecure = cookie.IsSecure;
-                    copy.SameSite = cookie.SameSite;
-                    _siteBrowser.CoreWebView2.CookieManager.AddOrUpdateCookie(copy);
-                }
-            }
-        }
-        catch (Exception ex) { _logger.Write("account", $"Не удалось синхронизировать cookies с браузером чата: {ex.Message}", "warning"); }
     }
 
     private async void AuthBrowser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
