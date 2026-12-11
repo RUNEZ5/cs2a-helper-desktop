@@ -1112,6 +1112,7 @@ public partial class MainWindow : Window
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", "Auth", accountId);
             Directory.CreateDirectory(profile);
+            _authBrowserProfileId = accountId;
             var proxyUrl = AccountStore.GetProxy(accountId);
             var options = CreateWebView2EnvironmentOptions(proxyUrl);
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, options);
@@ -1226,7 +1227,7 @@ public partial class MainWindow : Window
             var username = payload.RootElement.TryGetProperty("username", out var nameValue) ? nameValue.GetString() : "";
             if (string.IsNullOrWhiteSpace(token) || !token.StartsWith("eyJ", StringComparison.Ordinal)) return;
 
-            CredentialStore.Save(token, username);
+            CredentialStore.SaveForProfile(_authBrowserProfileId, token, username);
             RefreshAccountsList();
             var active = CredentialStore.GetActiveAccount();
             SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
@@ -1340,7 +1341,11 @@ public partial class MainWindow : Window
                     if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
                     {
                         var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
-                        CredentialStore.Save(token, username);
+                        var activeProfileId = CredentialStore.GetActiveAccount()?.Id;
+                        if (!string.IsNullOrWhiteSpace(activeProfileId))
+                            CredentialStore.SaveForProfile(activeProfileId, token, username);
+                        else
+                            CredentialStore.Save(token, username);
                         RefreshAccountsList();
                         var active = CredentialStore.GetActiveAccount();
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
