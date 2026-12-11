@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -43,6 +44,8 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, Button> _navigation;
     private readonly Dictionary<string, StackPanel> _sectionLogPanels = new();
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _raffleStateTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly ObservableCollection<Lottery> _raffleCards = new(Catalog.Lotteries);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _spamPending = new();
     private CancellationTokenSource? _spamCts;
     private int _spamRequestId;
@@ -64,7 +67,7 @@ public partial class MainWindow : Window
         _promo = new PromoActivationService(_api, _logger);
         _farmService = new FarmService(_api, _logger);
         _raffleService = new RaffleService(_api, _logger);
-        _automation = new AutomationCoordinator(_farmService, _raffleService, _logger);
+        _automation = new AutomationCoordinator(_farmService, _raffleService, _logger, _settings);
         _telegram = new TelegramMonitorService(_promo, _logger);
 
         _pages = new()
@@ -90,7 +93,7 @@ public partial class MainWindow : Window
         MirrorBox.ItemsSource = Catalog.Mirrors;
         MirrorBox.SelectedItem = _settings.TelegramMirror;
         if (MirrorBox.SelectedIndex < 0) MirrorBox.SelectedIndex = 0;
-        RafflesItems.ItemsSource = Catalog.Lotteries;
+        RafflesItems.ItemsSource = _raffleCards;
         _ = LoadRaffleImagesAsync();
 
         LoadPreferencesToControls();
@@ -108,8 +111,10 @@ public partial class MainWindow : Window
         RafflesAutoCheck.Checked += RafflesAuto_Changed;
         RafflesAutoCheck.Unchecked += RafflesAuto_Changed;
 
-        _clockTimer.Tick += (_, _) => ClockText.Text = DateTime.Now.ToString("HH:mm:ss");
+        _clockTimer.Tick += (_, _) => { ClockText.Text = DateTime.Now.ToString("HH:mm:ss"); RefreshRaffleTimerLabels(); };
         _clockTimer.Start();
+        _raffleStateTimer.Tick += RaffleStateTimer_Tick;
+        _raffleStateTimer.Start();
 
         _logger.Write("desktop", "CS2A Helper Desktop · control desk запущен", "ok");
         var savedToken = CredentialStore.Load();
@@ -159,7 +164,11 @@ public partial class MainWindow : Window
                 images.TryGetValue(NormalizeRaffleSkinName(lottery.Name), out var image);
                 return lottery with { ImageUrl = image ?? "" };
             }).ToArray();
-            await Dispatcher.InvokeAsync(() => RafflesItems.ItemsSource = items);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _raffleCards.Clear();
+                foreach (var item in items) _raffleCards.Add(item);
+            });
             var loaded = items.Count(item => !string.IsNullOrWhiteSpace(item.ImageUrl));
             _logger.Write("raffles", $"Загружены изображения предметов: {loaded}/{items.Length}", loaded == items.Length ? "ok" : "warning");
         }
@@ -845,10 +854,56 @@ public partial class MainWindow : Window
         button.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(enabled ? "#86B8E8" : "#D8E0E9"));
     }
 
+    private async void RaffleStateTimer_Tick(object? sender, EventArgs e)
+    {
+        var jwt = CredentialStore.Load();
+        if (string.IsNullOrWhiteSpace(jwt)) return;
+        try
+        {
+            await _raffleService.GetRoundAsync(Catalog.Lotteries[0].Id, jwt);
+            RefreshRaffleTimerLabels();
+        }
+        catch (Exception ex)
+        {
+            _logger.Write("raffles", $"Не удалось обновить таймеры раундов: {ex.Message}", "warning");
+        }
+    }
+
+    private void RefreshRaffleTimerLabels()
+    {
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < _raffleCards.Count; i++)
+        {
+            var item = _raffleCards[i];
+            var round = _raffleService.GetCachedRound(item.Id);
+            var label = "ОЖИДАНИЕ ДАННЫХ";
+            if (round is not null)
+            {
+                if (now < round.FinishAt)
+                {
+                    var remaining = round.FinishAt - now;
+                    label = remaining.TotalDays >= 1
+                        ? $"До конца: {(int)remaining.TotalDays}д {remaining:hh\\:mm\\:ss}"
+                        : $"До конца: {remaining:hh\\:mm\\:ss}";
+                }
+                else if (now <= round.FinishAt.AddSeconds(15))
+                {
+                    label = "ИДЁТ ПРОКРУТКА";
+                }
+                else
+                {
+                    label = "ОЖИДАНИЕ НОВОГО РАУНДА";
+                }
+            }
+            if (item.RoundTimerText != label)
+                _raffleCards[i] = item with { RoundTimerText = label };
+        }
+    }
+
     private void RafflesRefresh_Click(object sender, RoutedEventArgs e)
     {
-        RafflesItems.ItemsSource = null;
-        RafflesItems.ItemsSource = Catalog.Lotteries;
+        _raffleCards.Clear();
+        foreach (var item in Catalog.Lotteries) _raffleCards.Add(item);
         RafflesStatusText.Text = $"Каталог обновлён · {Catalog.Lotteries.Length} позиций.";
         FooterStatusText.Text = $"Каталог / {Catalog.Lotteries.Length} розыгрышей";
     }
@@ -1481,6 +1536,7 @@ public partial class MainWindow : Window
     {
         StopSpamLoop("Приложение закрывается");
         _clockTimer.Stop();
+        _raffleStateTimer.Stop();
         _automation.Dispose();
         await _telegram.StopAsync();
         _api.Dispose();
