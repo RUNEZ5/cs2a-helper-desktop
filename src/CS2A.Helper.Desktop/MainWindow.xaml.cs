@@ -542,7 +542,7 @@ public partial class MainWindow : Window
         }
         MainScroll.ScrollToTop();
 
-        if (key == "Account") { JwtTokenBox.Text = CredentialStore.Load() ?? ""; AccountProxyBox.Text = CredentialStore.GetActiveAccount()?.ProxyUrl ?? ""; }
+        if (key == "Account") { JwtTokenBox.Text = CredentialStore.Load() ?? ""; }
         if (key == "Accounts") { RefreshAccountsList(_pendingProfileId); LoadActiveProfileProxy(); }
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
             TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
@@ -576,40 +576,30 @@ public partial class MainWindow : Window
     private async void AccountProxyBrowser_Click(object sender, RoutedEventArgs e)
     {
         EnsureSingleAccountDraft();
-        ProfileProxyBox.Text = AccountProxyBox.Text;
-        await OpenProfileBrowserAsync();
+        ProfileProxyBox.Text = "";
+        await OpenProfileBrowserAsync(allowDirectConnection: true);
         AccountProxyStatusText.Text = ProfileProxyStatusText.Text;
-    }
-
-    private async void AccountProxyTest_Click(object sender, RoutedEventArgs e)
-    {
-        EnsureSingleAccountDraft();
-        var proxy = AccountProxyBox.Text.Trim();
-        try
-        {
-            _ = ProxyEndpoint.Parse(proxy);
-            if (string.IsNullOrWhiteSpace(proxy)) throw new UriFormatException("Укажи прокси.");
-            AccountProxyStatusText.Text = "Проверяю прокси…";
-            var result = await _api.TestProxyAsync(BrowserProfileId!, proxy);
-            AccountProxyStatusText.Text = result.Success ? $"Прокси доступен · {result.ElapsedMs} мс." : $"Проверка не пройдена: {result.Message}";
-        }
-        catch (Exception ex) { AccountProxyStatusText.Text = ex.Message; }
     }
 
     private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e) => await OpenProfileBrowserAsync();
 
-    private async Task OpenProfileBrowserAsync()
+    private async Task OpenProfileBrowserAsync(bool allowDirectConnection = false)
     {
         var profileId = BrowserProfileId;
         if (string.IsNullOrWhiteSpace(profileId)) { ProfileProxyStatusText.Text = "Сначала создай или выбери профиль."; return; }
         var proxy = ProfileProxyBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(proxy)) { ProfileProxyStatusText.Text = "Сначала введи прокси. Браузер без прокси не запускается."; return; }
+        if (string.IsNullOrWhiteSpace(proxy) && !allowDirectConnection) { ProfileProxyStatusText.Text = "Сначала введи прокси для этого профиля."; return; }
         try
         {
-            _ = ProxyEndpoint.Parse(proxy);
-            if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Профиль не найден.");
-            _api.InvalidateProfile(profileId);
-            ProfileProxyStatusText.Text = "Прокси сохранён. Запускаю изолированный браузер…";
+            if (!string.IsNullOrWhiteSpace(proxy))
+            {
+                _ = ProxyEndpoint.Parse(proxy);
+                if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Профиль не найден.");
+                _api.InvalidateProfile(profileId);
+            }
+            ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(proxy)
+                ? "Запускаю изолированный браузер без прокси…"
+                : "Прокси сохранён. Запускаю изолированный браузер…";
             await EnsureAuthBrowserAsync();
         }
         catch (Exception ex) { ProfileProxyStatusText.Text = $"Не удалось открыть браузер: {ex.Message}"; }
@@ -732,7 +722,6 @@ public partial class MainWindow : Window
     {
         var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
         ProfileProxyBox.Text = profile?.ProxyUrl ?? "";
-        AccountProxyBox.Text = profile?.ProxyUrl ?? "";
         ProfileProxyStatusText.Text = profile?.ProxyDecryptionFailed == true
             ? "Не удалось расшифровать сохранённый прокси. Запросы через профиль заблокированы до повторного ввода прокси."
             : string.IsNullOrWhiteSpace(profile?.ProxyUrl)
@@ -877,12 +866,17 @@ public partial class MainWindow : Window
     private async void SaveRegistration_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_pendingProfileId) || string.IsNullOrWhiteSpace(_pendingRegistrationJwt))
-        { ProfileProxyStatusText.Text = "Сначала открой браузер через заданный прокси и выполни вход/регистрацию. JWT ещё не получен."; return; }
+        { ProfileProxyStatusText.Text = "Сначала открой браузер и выполни вход/регистрацию. JWT ещё не получен."; return; }
         var profileId = _pendingProfileId;
         try
         {
-            var proxy = MultiAccountEnabled ? ProfileProxyBox.Text.Trim() : AccountProxyBox.Text.Trim(); _ = ProxyEndpoint.Parse(proxy);
-            if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Черновик профиля не найден.");
+            if (MultiAccountEnabled)
+            {
+                var proxy = ProfileProxyBox.Text.Trim();
+                if (string.IsNullOrWhiteSpace(proxy)) throw new UriFormatException("Для нового профиля сначала укажи прокси.");
+                _ = ProxyEndpoint.Parse(proxy);
+                if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Черновик профиля не найден.");
+            }
             var previousActiveId = CredentialStore.GetActiveAccount()?.Id;
             SaveActiveProfileSettings();
             DisableProfileAutomation(previousActiveId);
@@ -901,7 +895,7 @@ public partial class MainWindow : Window
             _replacedProfileId = null;
             ResetAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
             await LinkCurrentAccountAsync("сохранение новой регистрации");
-            SetAccountStatus("Профиль активирован", $"Регистрация сохранена: {saved.DisplayName}. Прокси и авторизация закреплены за профилем.");
+            SetAccountStatus("Профиль активирован", $"Регистрация сохранена: {saved.DisplayName}. Авторизация закреплена за аккаунтом.");
             ProfileProxyStatusText.Text = "Регистрация сохранена. Этот профиль теперь активен; браузер открывается только вручную.";
             _logger.Write("account", $"Регистрация сохранена и активирована: {saved.DisplayName}", "ok");
         }
