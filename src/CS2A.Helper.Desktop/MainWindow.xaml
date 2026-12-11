@@ -399,6 +399,14 @@
            <Button Content="УДАЛИТЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="AccountRemove_Click"/>
           </StackPanel>
           <Border Height="1" Background="#293545" Margin="0,0,0,13"/>
+          <TextBlock Text="ПРОКСИ АКТИВНОГО ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="HTTP или HTTPS. Прокси применяется к API-запросам выбранного профиля и к его WebView2-сессии." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,8" TextWrapping="Wrap"/>
+          <TextBox x:Name="ProfileProxyBox" Height="38" Padding="9,7" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="http://login:password@host:port"/>
+          <StackPanel Orientation="Horizontal" Margin="0,9,0,5">
+           <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
+           <Button Content="ПРОВЕРИТЬ ПРОКСИ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
+          </StackPanel>
+          <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен — используется прямое соединение." FontSize="11" Foreground="#94A1AF" Margin="0,4,0,12" TextWrapping="Wrap"/>
           <TextBlock Text="ОГРАНИЧЕНИЯ ПОДПИСКИ" Style="{StaticResource Eyebrow}"/>
           <TextBlock Text="Несколько аккаунтов доступны только при сроке лицензии от 365 дней или на бессрочном тарифе. Короткие подписки и пробный период поддерживают один аккаунт." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,0" TextWrapping="Wrap"/>
          </StackPanel>
