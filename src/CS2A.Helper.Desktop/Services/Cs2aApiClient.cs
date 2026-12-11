@@ -20,7 +20,7 @@ public sealed class Cs2aApiClient : IDisposable
     }
 
     public async Task<(HttpStatusCode Status, string Body)> PostAsync(
-        string path, string jwt, object payload, string mirror, CancellationToken token = default)
+        string path, string jwt, object payload, string mirror, CancellationToken token = default, string? profileId = null)
     {
         var origin = new Uri($"https://{mirror.TrimEnd('/')}/");
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://onemails.net" + path);
@@ -28,18 +28,18 @@ public sealed class Cs2aApiClient : IDisposable
         request.Headers.TryAddWithoutValidation("Origin", origin.GetLeftPart(UriPartial.Authority));
         request.Headers.Referrer = origin;
         request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-        using var response = await GetClientForActiveProfile().SendAsync(request, token);
+        using var response = await GetClientForActiveProfile(profileId).SendAsync(request, token);
         return (response.StatusCode, await response.Content.ReadAsStringAsync(token));
     }
 
     public async Task<(HttpStatusCode Status, string Body)> GetAsync(
-        string path, string jwt, CancellationToken token = default)
+        string path, string jwt, CancellationToken token = default, string? profileId = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://onemails.net" + path);
         request.Headers.TryAddWithoutValidation("Authorization", $"JWT {jwt}");
         request.Headers.TryAddWithoutValidation("Origin", "https://cs2a.run");
         request.Headers.Referrer = new Uri("https://cs2a.run/");
-        using var response = await GetClientForActiveProfile().SendAsync(request, token);
+        using var response = await GetClientForActiveProfile(profileId).SendAsync(request, token);
         return (response.StatusCode, await response.Content.ReadAsStringAsync(token));
     }
 
@@ -71,9 +71,9 @@ public sealed class Cs2aApiClient : IDisposable
         }
     }
 
-    private HttpClient GetClientForActiveProfile()
+    private HttpClient GetClientForActiveProfile(string? profileIdOverride = null)
     {
-        var profileId = _profileIdProvider() ?? "default";
+        var profileId = profileIdOverride ?? _profileIdProvider() ?? "default";
         var proxyUrl = profileId == "default" ? "" : AccountStore.GetProxy(profileId) ?? "";
         lock (_sync)
         {
