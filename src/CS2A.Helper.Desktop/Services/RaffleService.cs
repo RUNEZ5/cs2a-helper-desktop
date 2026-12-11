@@ -27,9 +27,6 @@ public sealed class RaffleService
 
     public async Task<LotteryRound?> GetRoundAsync(int lotteryId, string jwt, CancellationToken token = default)
     {
-        if (DateTimeOffset.UtcNow - _lastRoundFetchUtc < TimeSpan.FromSeconds(4))
-            return GetCachedRound(lotteryId);
-
         await _roundSync.WaitAsync(token);
         try
         {
