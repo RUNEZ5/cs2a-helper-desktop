@@ -12,6 +12,7 @@ public sealed record AccountProfile(string Id, string Username, DateTimeOffset A
     [JsonIgnore] public string ProxyUrl { get; init; } = "";
     [JsonIgnore] public bool ProxyDecryptionFailed { get; init; }
     public string ProxyProtected { get; init; } = "";
+    public bool IsPending { get; init; }
 }
 
 public static class AccountStore
@@ -142,11 +143,26 @@ public static class AccountStore
             var index = state.Accounts.FindIndex(x => x.Id == accountId);
             if (index < 0) return null;
             var account = state.Accounts[index];
+            account = account with { IsPending = false };
             if (!string.IsNullOrWhiteSpace(username))
                 account = account with { Username = username.Trim() };
             state.Accounts[index] = account;
             var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser);
             WriteAtomic(TokenPath(accountId), encrypted);
+            SaveState(state);
+            return account;
+        }
+    }
+
+    // Creates a registration draft without changing the currently active account.
+    public static AccountProfile CreatePendingAccount()
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var account = new AccountProfile(Guid.NewGuid().ToString("N"),
+                $"Новая регистрация {state.Accounts.Count + 1}", DateTimeOffset.UtcNow) { IsPending = true };
+            state.Accounts.Add(account);
             SaveState(state);
             return account;
         }
@@ -171,7 +187,8 @@ public static class AccountStore
         lock (Sync)
         {
             var state = ReadState();
-            if (!state.Accounts.Any(x => x.Id == accountId)) return false;
+            var account = state.Accounts.FirstOrDefault(x => x.Id == accountId);
+            if (account is null || account.IsPending) return false;
             state.ActiveAccountId = accountId;
             SaveState(state);
             return true;

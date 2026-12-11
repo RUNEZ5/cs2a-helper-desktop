@@ -18,20 +18,38 @@ public sealed class RaffleService
         _logger = logger;
     }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, LotteryRound> _rounds = new();
-    private readonly SemaphoreSlim _roundSync = new(1, 1);
-    private DateTimeOffset _lastRoundFetchUtc = DateTimeOffset.MinValue;
+    private sealed class ProfileRoundState
+    {
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<int, LotteryRound> Rounds = new();
+        public readonly SemaphoreSlim Sync = new(1, 1);
+        public DateTimeOffset LastFetchUtc = DateTimeOffset.MinValue;
+    }
 
-    public LotteryRound? GetCachedRound(int lotteryId) =>
-        _rounds.TryGetValue(lotteryId, out var round) ? round : null;
+    // Round IDs and server timestamps are account-specific. Never let one profile's
+    // state response satisfy another profile's timer or auto-join worker.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProfileRoundState> _profileRounds =
+        new(StringComparer.Ordinal);
+
+    private static string NormalizeProfileId(string? profileId) =>
+        string.IsNullOrWhiteSpace(profileId) ? "default" : profileId;
+
+    private ProfileRoundState GetProfileState(string? profileId) =>
+        _profileRounds.GetOrAdd(NormalizeProfileId(profileId), _ => new ProfileRoundState());
+
+    public LotteryRound? GetCachedRound(int lotteryId, string? profileId = null)
+    {
+        var state = GetProfileState(profileId);
+        return state.Rounds.TryGetValue(lotteryId, out var round) ? round : null;
+    }
 
     public async Task<LotteryRound?> GetRoundAsync(int lotteryId, string jwt, CancellationToken token = default, string? profileId = null)
     {
-        await _roundSync.WaitAsync(token);
+        var state = GetProfileState(profileId);
+        await state.Sync.WaitAsync(token);
         try
         {
-            if (DateTimeOffset.UtcNow - _lastRoundFetchUtc < TimeSpan.FromSeconds(4))
-                return GetCachedRound(lotteryId);
+            if (DateTimeOffset.UtcNow - state.LastFetchUtc < TimeSpan.FromSeconds(4))
+                return GetCachedRound(lotteryId, profileId);
 
             var response = await _api.GetAsync("/lottery/state?mode=1", jwt, token, profileId);
             if ((int)response.Status is < 200 or > 299)
@@ -59,21 +77,21 @@ public sealed class RaffleService
                     var start = ParseApiDate(roundValue, "startAt");
                     var finish = ParseApiDate(roundValue, "finishAt");
                     if (string.IsNullOrWhiteSpace(roundId) || start is null || finish is null) continue;
-                    _rounds[id] = new LotteryRound(roundId, start.Value, finish.Value);
+                    state.Rounds[id] = new LotteryRound(roundId, start.Value, finish.Value);
                     seenIds.Add(id);
                 }
             }
-            foreach (var cachedId in _rounds.Keys)
-                if (!seenIds.Contains(cachedId)) _rounds.TryRemove(cachedId, out _);
-            _lastRoundFetchUtc = DateTimeOffset.UtcNow;
-            return GetCachedRound(lotteryId);
+            foreach (var cachedId in state.Rounds.Keys)
+                if (!seenIds.Contains(cachedId)) state.Rounds.TryRemove(cachedId, out _);
+            state.LastFetchUtc = DateTimeOffset.UtcNow;
+            return GetCachedRound(lotteryId, profileId);
         }
         catch
         {
-            _lastRoundFetchUtc = DateTimeOffset.UtcNow;
+            state.LastFetchUtc = DateTimeOffset.UtcNow;
             throw;
         }
-        finally { _roundSync.Release(); }
+        finally { state.Sync.Release(); }
     }
 
     private static DateTimeOffset? ParseApiDate(JsonElement element, string property)
