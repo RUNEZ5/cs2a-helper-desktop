@@ -13,6 +13,7 @@ public sealed class LocalSettings
     public bool FarmAutoSell { get; set; }
     public bool RafflesAutoJoin { get; set; }
     public List<int> AutoRaffleIds { get; set; } = [];
+    public Dictionary<string, long> RaffleEnabledAtUtc { get; set; } = new(StringComparer.Ordinal);
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool NotificationsEnabled { get; set; } = true;
