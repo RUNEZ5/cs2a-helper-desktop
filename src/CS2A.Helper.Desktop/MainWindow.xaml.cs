@@ -1515,7 +1515,6 @@ public partial class MainWindow : Window
                             LoadActiveProfileSettings(migrateDefault: true);
                             ApplyAutomationSettings();
                         }
-                        await CopyAuthCookiesToChatAsync();
                         _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
                     }
                     break;
