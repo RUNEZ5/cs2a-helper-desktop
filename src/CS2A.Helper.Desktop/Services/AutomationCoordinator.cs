@@ -94,6 +94,16 @@ public sealed class AutomationCoordinator : IDisposable
         var enabledNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         lock (_settingsSync)
         {
+            if (profileId != "default")
+            {
+                foreach (var lottery in Catalog.Lotteries)
+                {
+                    var staleKey = RaffleKey("default", lottery.Id);
+                    _settings.RaffleEnabledAtUtc.Remove(staleKey);
+                    _settings.RafflePendingRounds.Remove(staleKey);
+                    _settings.RaffleTerminalRounds.Remove(staleKey);
+                }
+            }
             foreach (var lottery in Catalog.Lotteries)
             {
                 var key = RaffleKey(profileId, lottery.Id);
