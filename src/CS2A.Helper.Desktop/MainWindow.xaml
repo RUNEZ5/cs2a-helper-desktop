@@ -410,7 +410,7 @@
           <Border Height="1" Background="#293545" Margin="0,4,0,13"/>
           <TextBlock Text="БРАУЗЕР АВТОРИЗАЦИИ" Style="{StaticResource Eyebrow}"/>
           <TextBlock Text="Отдельная WebView2-сессия профиля. Браузер чата остаётся в своём независимом хранилище." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,9" TextWrapping="Wrap"/>
-          <Button Content="ОТКРЫТЬ / ОБНОВИТЬ БРАУЗЕР" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="ProfileAuthBrowser_Click"/>
+          <Button Content="ВОЙТИ В CS2A" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="ProfileAuthBrowser_Click"/>
           <Border Background="#0C131D" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="520" Margin="0,12,0,0" ClipToBounds="True">
            <Grid x:Name="ProfileAuthBrowserHost"/>
           </Border>
