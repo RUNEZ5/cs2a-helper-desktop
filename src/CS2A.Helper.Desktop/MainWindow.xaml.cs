@@ -787,7 +787,7 @@ public partial class MainWindow : Window
         PromoResultText.Text = $"Отправка {code}…";
         try
         {
-            var result = await _promo.ActivateAsync(code, mirror, jwt, _settings.PromoIntervalSeconds);
+            var result = await _promo.ActivateAsync(code, mirror, jwt, _settings.PromoIntervalSeconds, default, CredentialStore.GetActiveAccount()?.Id);
             PromoResultText.Text = $"{result.Code}: {result.Message}";
             FooterStatusText.Text = result.Activated ? "Промокод активирован" : $"Ответ сервера: {result.StatusCode}";
         }
