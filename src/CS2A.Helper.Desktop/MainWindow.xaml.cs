@@ -221,6 +221,8 @@ public partial class MainWindow : Window
 
     private void SaveActiveProfileSettings()
     {
+        lock (_settings)
+        {
         var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
         _settings.ProfileAutomation[profileId] = new ProfileAutomationSettings
         {
@@ -230,10 +232,13 @@ public partial class MainWindow : Window
             SpamIntervalSeconds = _settings.SpamIntervalSeconds,
             AutoRaffleIds = _settings.AutoRaffleIds.ToList()
         };
+        }
     }
 
     private void DisableProfileAutomation(string? profileId)
     {
+        lock (_settings)
+        {
         var key = string.IsNullOrWhiteSpace(profileId) ? "default" : profileId;
         if (_settings.ProfileAutomation.TryGetValue(key, out var profileSettings))
         {
@@ -244,10 +249,13 @@ public partial class MainWindow : Window
         _settings.FarmAutoClaim = false;
         _settings.RafflesAutoJoin = false;
         _settings.Save();
+        }
     }
 
     private void LoadActiveProfileSettings(bool migrateLegacy = false, bool migrateDefault = false)
     {
+        lock (_settings)
+        {
         var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
         if (!_settings.ProfileAutomation.TryGetValue(profileId, out var profileSettings))
         {
@@ -301,6 +309,7 @@ public partial class MainWindow : Window
 
         _settings.Save();
         RefreshRaffleAutoButtons();
+        }
     }
 
     private void LoadProtectedFields()
