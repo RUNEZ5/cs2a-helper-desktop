@@ -645,6 +645,9 @@ public partial class MainWindow : Window
         FooterStatusText.Text = "Аккаунт отключён";
     }
 
+    private void AccountsList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        LoadActiveProfileProxy();
+
     private void RefreshAccountsList()
     {
         var accounts = CredentialStore.GetAccounts();
@@ -657,18 +660,18 @@ public partial class MainWindow : Window
 
     private void LoadActiveProfileProxy()
     {
-        var profile = CredentialStore.GetActiveAccount();
+        var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
         ProfileProxyBox.Text = profile?.ProxyUrl ?? "";
         ProfileProxyStatusText.Text = profile?.ProxyDecryptionFailed == true
             ? "Не удалось расшифровать сохранённый прокси. Запросы через профиль заблокированы до повторного ввода прокси."
             : string.IsNullOrWhiteSpace(profile?.ProxyUrl)
                 ? "Прокси не настроен — используется прямое соединение."
-                : "Прокси сохранён для активного профиля.";
+                : $"Прокси сохранён для профиля {profile?.DisplayName}.";
     }
 
     private void ProfileProxySave_Click(object sender, RoutedEventArgs e)
     {
-        var profile = CredentialStore.GetActiveAccount();
+        var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
         if (profile is null)
         {
             ProfileProxyStatusText.Text = "Сначала создай или выбери профиль.";
@@ -686,20 +689,21 @@ public partial class MainWindow : Window
 
         AccountStore.SetProxy(profile.Id, value);
         _api.InvalidateProfile(profile.Id);
-        ResetBrowserForAccount();
+        var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
+        if (isActiveProfile) ResetBrowserForAccount();
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
-            ? "Прокси удалён. Профиль использует прямое соединение."
-            : "Прокси сохранён. API и браузер профиля будут использовать его после перезапуска сессии.";
+            ? $"Прокси удалён для {profile.DisplayName}. Профиль использует прямое соединение."
+            : $"Прокси сохранён для {profile.DisplayName}. API и браузер применят его при следующем запуске сессии.";
         _logger.Write("account", string.IsNullOrWhiteSpace(value)
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
-        if (SpamPage.Visibility == Visibility.Visible) _ = EnsureBrowserAsync();
-        if (AccountsPage.Visibility == Visibility.Visible) _ = EnsureAuthBrowserAsync();
+        if (isActiveProfile && SpamPage.Visibility == Visibility.Visible) _ = EnsureBrowserAsync();
+        if (isActiveProfile && AccountsPage.Visibility == Visibility.Visible) _ = EnsureAuthBrowserAsync();
     }
 
     private async void ProfileProxyTest_Click(object sender, RoutedEventArgs e)
     {
-        var profile = CredentialStore.GetActiveAccount();
+        var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
         if (profile is null)
         {
             ProfileProxyStatusText.Text = "Сначала создай или выбери профиль.";
