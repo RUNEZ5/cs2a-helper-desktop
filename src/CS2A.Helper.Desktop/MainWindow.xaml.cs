@@ -648,12 +648,13 @@ public partial class MainWindow : Window
     private void AccountsList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         LoadActiveProfileProxy();
 
-    private void RefreshAccountsList()
+    private void RefreshAccountsList(string? preferredProfileId = null)
     {
         var accounts = CredentialStore.GetAccounts();
         AccountsList.ItemsSource = accounts;
         var active = CredentialStore.GetActiveAccount();
-        AccountsList.SelectedItem = accounts.FirstOrDefault(x => x.Id == active?.Id);
+        var selectedId = preferredProfileId ?? active?.Id;
+        AccountsList.SelectedItem = accounts.FirstOrDefault(x => x.Id == selectedId);
         if (AccountsList.SelectedItem is null && accounts.Count > 0)
             AccountsList.SelectedIndex = 0;
     }
@@ -689,6 +690,7 @@ public partial class MainWindow : Window
 
         AccountStore.SetProxy(profile.Id, value);
         _api.InvalidateProfile(profile.Id);
+        RefreshAccountsList(profile.Id);
         var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
         if (isActiveProfile) ResetBrowserForAccount();
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
