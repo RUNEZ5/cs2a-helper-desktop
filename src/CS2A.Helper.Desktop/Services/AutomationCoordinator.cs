@@ -55,6 +55,7 @@ public sealed class AutomationCoordinator : IDisposable
     public void StartFarm(Func<string?> jwtProvider, Func<bool> sellProvider)
     {
         StopFarm();
+        var profileId = CredentialStore.GetActiveAccount()?.Id;
         var cts = new CancellationTokenSource();
         lock (_sync)
         {
@@ -63,7 +64,7 @@ public sealed class AutomationCoordinator : IDisposable
         }
         _logger.Write("farm", "Автоматизация включена · ежедневная проверка в 03:00 МСК", "ok");
         Publish();
-        _ = FarmLoopAsync(jwtProvider, sellProvider, cts);
+        _ = FarmLoopAsync(jwtProvider, sellProvider, cts, profileId);
     }
 
     public void StopFarm()
@@ -163,7 +164,7 @@ public sealed class AutomationCoordinator : IDisposable
         Publish();
     }
 
-    private async Task FarmLoopAsync(Func<string?> jwtProvider, Func<bool> sellProvider, CancellationTokenSource source)
+    private async Task FarmLoopAsync(Func<string?> jwtProvider, Func<bool> sellProvider, CancellationTokenSource source, string? profileId)
     {
         var token = source.Token;
         try
@@ -181,7 +182,7 @@ public sealed class AutomationCoordinator : IDisposable
                 else
                 {
                     _logger.Write("farm", "Запущена плановая проверка ежедневного яйца", "info");
-                    await _farm.ClaimOpenDailyEggAsync(jwt, sellProvider(), token);
+                    await _farm.ClaimOpenDailyEggAsync(jwt, sellProvider(), token, profileId);
                 }
             }
         }
@@ -220,7 +221,7 @@ public sealed class AutomationCoordinator : IDisposable
                     }
                     else
                     {
-                        var round = await _raffles.GetRoundAsync(lottery.Id, jwt, token);
+                        var round = await _raffles.GetRoundAsync(lottery.Id, jwt, token, profileId);
                         if (round is null)
                         {
                             _logger.Write("raffles", $"{lottery.Name}: сервер пока не сообщил текущий раунд", "warning");
@@ -249,7 +250,7 @@ public sealed class AutomationCoordinator : IDisposable
                             var retryPending = false;
                             if (pendingRound == round.Id)
                             {
-                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, token);
+                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, profileId, token);
                             }
                             else if (DateTimeOffset.UtcNow >= dueAt && round.StartAt >= dueAt && terminalRound != round.Id)
                             {
@@ -306,13 +307,13 @@ public sealed class AutomationCoordinator : IDisposable
         }
     }
 
-    private async Task<bool> TryJoinRoundAsync(Lottery lottery, string jwt, LotteryRound round, string key, CancellationToken token)
+    private async Task<bool> TryJoinRoundAsync(Lottery lottery, string jwt, LotteryRound round, string key, string? profileId, CancellationToken token)
     {
         await _raffleQueue.WaitAsync(token);
         try
         {
             _logger.Write("raffles", $"{lottery.Name}: отправка заявки для раунда {round.Id}", "info");
-            var result = await _raffles.JoinAsync(lottery, jwt, token);
+            var result = await _raffles.JoinAsync(lottery, jwt, token, profileId);
             if (result.Retryable) return true;
 
             lock (_settingsSync)
