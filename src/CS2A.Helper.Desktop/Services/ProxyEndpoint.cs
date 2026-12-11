@@ -18,12 +18,13 @@ public sealed record ProxyEndpoint(
         var value = input.Trim();
 
         // Common provider format: host:port:user:password.
-        if (!value.Contains("://", StringComparison.Ordinal) && !value.Contains('@'))
+        if (!value.Contains("://", StringComparison.Ordinal))
         {
             var fields = value.Split(':');
-            if (fields.Length == 4 && int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            if (!value.Contains('@') && fields.Length == 4 &&
+                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
                 value = $"http://{Uri.EscapeDataString(fields[2])}:{Uri.EscapeDataString(fields[3])}@{fields[0]}:{fields[1]}";
-            else if (!value.Contains("://", StringComparison.Ordinal))
+            else
                 value = "http://" + value;
         }
 
@@ -31,6 +32,7 @@ public sealed record ProxyEndpoint(
             throw new UriFormatException("Неверный формат прокси. Пример: 212.47.232.28:80 или socks5://host:1080.");
 
         var scheme = uri.Scheme.ToLowerInvariant();
+        if (scheme == "socks5h") scheme = "socks5";
         if (scheme is not ("http" or "https" or "socks4" or "socks4a" or "socks5"))
             throw new UriFormatException("Поддерживаются HTTP, HTTPS, SOCKS4, SOCKS4a и SOCKS5.");
 
@@ -149,9 +151,11 @@ public sealed record ProxyEndpoint(
         var user = Encoding.UTF8.GetBytes(proxy.Username ?? "");
         if (user.Length > 255) throw new IOException("Слишком длинный SOCKS4 user ID.");
         var useRemoteDns = proxy.Scheme == "socks4a";
+        var isIpv4 = IPAddress.TryParse(destination.Host, out var parsed) &&
+            parsed.AddressFamily == AddressFamily.InterNetwork;
         IPAddress address;
-        if (IPAddress.TryParse(destination.Host, out var parsed) && parsed.AddressFamily == AddressFamily.InterNetwork)
-            address = parsed;
+        if (isIpv4)
+            address = parsed!;
         else if (useRemoteDns)
             address = IPAddress.Parse("0.0.0.1");
         else
@@ -165,7 +169,7 @@ public sealed record ProxyEndpoint(
         request.WriteByte(4); request.WriteByte(1);
         request.WriteByte((byte)(destination.Port >> 8)); request.WriteByte((byte)destination.Port);
         request.Write(address.GetAddressBytes()); request.Write(user); request.WriteByte(0);
-        if (useRemoteDns && !IPAddress.TryParse(destination.Host, out _))
+        if (useRemoteDns && !isIpv4)
         {
             request.Write(Encoding.ASCII.GetBytes(destination.Host));
             request.WriteByte(0);
