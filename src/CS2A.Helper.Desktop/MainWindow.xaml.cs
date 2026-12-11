@@ -627,17 +627,10 @@ public partial class MainWindow : Window
     {
         StopAccountBoundAutomation();
         var activeProfile = CredentialStore.GetActiveAccount();
-        if (activeProfile is not null)
-        {
-            _api.InvalidateProfile(activeProfile.Id);
-            lock (_settings)
-            {
-                _settings.ProfileAutomation.Remove(activeProfile.Id);
-                _settings.Save();
-            }
-        }
+        if (activeProfile is not null) _api.InvalidateProfile(activeProfile.Id);
         ResetBrowserForAccount();
         CredentialStore.Clear();
+        if (activeProfile is not null) DeleteProfileLocalData(activeProfile.Id);
         var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
         DisableProfileAutomation(nextProfileId);
         LoadActiveProfileSettings();
@@ -874,6 +867,36 @@ public partial class MainWindow : Window
         }
     }
 
+    private void DeleteProfileLocalData(string profileId)
+    {
+        lock (_settings)
+        {
+            _settings.ProfileAutomation.Remove(profileId);
+            foreach (var lottery in Catalog.Lotteries)
+            {
+                var key = profileId + ":" + lottery.Id;
+                _settings.RaffleEnabledAtUtc.Remove(key);
+                _settings.RaffleTerminalRounds.Remove(key);
+                _settings.RafflePendingRounds.Remove(key);
+            }
+            _settings.Save();
+        }
+
+        LocalSecretStore.Clear("chat-template:" + profileId);
+        var browserRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CS2A Helper", "WebView2");
+        foreach (var path in new[]
+        {
+            Path.Combine(browserRoot, profileId),
+            Path.Combine(browserRoot, "Auth", profileId)
+        })
+        {
+            try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+            catch (Exception ex) { _logger.Write("account", $"Не удалось удалить данные браузера профиля {profileId}: {ex.Message}", "warning"); }
+        }
+    }
+
     private void AccountRemove_Click(object sender, RoutedEventArgs e)
     {
         if (AccountsList.SelectedItem is not AccountProfile selected) return;
@@ -888,11 +911,7 @@ public partial class MainWindow : Window
             ResetBrowserForAccount();
         }
         AccountStore.Remove(selected.Id);
-        lock (_settings)
-        {
-            _settings.ProfileAutomation.Remove(selected.Id);
-            _settings.Save();
-        }
+        DeleteProfileLocalData(selected.Id);
         _api.InvalidateProfile(selected.Id);
         if (removingActive)
         {
