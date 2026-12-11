@@ -1373,7 +1373,7 @@ public partial class MainWindow : Window
             {
                 DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
             };
-            var browserHost = MultiAccountEnabled ? ProfileAuthBrowserHost : AccountAuthBrowserHost;
+            var browserHost = AccountsPage.Visibility == Visibility.Visible ? ProfileAuthBrowserHost : AccountAuthBrowserHost;
             browserHost.Children.Clear();
             _authBrowser = browser;
             browserHost.Children.Add(browser);
