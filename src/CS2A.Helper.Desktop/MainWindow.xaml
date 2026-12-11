@@ -313,6 +313,7 @@
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"/>
                <TextBlock Text="{Binding DepositCondition}" FontSize="10" Foreground="#8997A6" Margin="0,4,0,0"/>
+               <TextBlock Text="{Binding RoundTimerText}" FontSize="10" Foreground="#83A9D6" FontWeight="SemiBold" Margin="0,5,0,0"/>
               </StackPanel>
               <TextBlock Grid.Column="2" Text="{Binding Price}" Foreground="#83A9D6" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
               <Button Grid.Column="3" Content="АВТО · ВЫКЛ" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="10,7" Margin="0,0,7,0" Click="ToggleRaffleAuto_Click" Loaded="RaffleAutoButton_Loaded"/>
