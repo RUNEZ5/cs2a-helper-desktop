@@ -5,6 +5,8 @@ using CS2A.Helper.Desktop.Models;
 
 namespace CS2A.Helper.Desktop.Services;
 
+public sealed record LotteryRound(string Id, DateTimeOffset StartAt, DateTimeOffset FinishAt);
+
 public sealed class RaffleService
 {
     private readonly Cs2aApiClient _api;
@@ -14,6 +16,65 @@ public sealed class RaffleService
     {
         _api = api;
         _logger = logger;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, LotteryRound> _rounds = new();
+    private readonly SemaphoreSlim _roundSync = new(1, 1);
+    private DateTimeOffset _lastRoundFetchUtc = DateTimeOffset.MinValue;
+
+    public LotteryRound? GetCachedRound(int lotteryId) =>
+        _rounds.TryGetValue(lotteryId, out var round) ? round : null;
+
+    public async Task<LotteryRound?> GetRoundAsync(int lotteryId, string jwt, CancellationToken token = default)
+    {
+        if (DateTimeOffset.UtcNow - _lastRoundFetchUtc < TimeSpan.FromSeconds(4))
+            return GetCachedRound(lotteryId);
+
+        await _roundSync.WaitAsync(token);
+        try
+        {
+            if (DateTimeOffset.UtcNow - _lastRoundFetchUtc < TimeSpan.FromSeconds(4))
+                return GetCachedRound(lotteryId);
+
+            var response = await _api.GetAsync("/lottery/state?mode=1", jwt, token);
+            if ((int)response.Status is < 200 or > 299)
+                throw new HttpRequestException($"Не удалось получить состояние розыгрышей: HTTP {(int)response.Status}.");
+            using var document = JsonDocument.Parse(response.Body);
+            var root = document.RootElement;
+            var data = root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("data", out var inner) && inner.ValueKind == JsonValueKind.Object
+                ? inner : root;
+            if (!data.TryGetProperty("categories", out var categories) || categories.ValueKind != JsonValueKind.Array)
+                throw new JsonException("Сервер не вернул категории розыгрышей.");
+
+            foreach (var category in categories.EnumerateArray())
+            {
+                if (!category.TryGetProperty("lotteries", out var lotteries) || lotteries.ValueKind != JsonValueKind.Array)
+                    continue;
+                foreach (var lottery in lotteries.EnumerateArray())
+                {
+                    if (!lottery.TryGetProperty("id", out var idValue) || !idValue.TryGetInt32(out var id) ||
+                        !lottery.TryGetProperty("round", out var roundValue) || roundValue.ValueKind != JsonValueKind.Object)
+                        continue;
+                    var roundId = roundValue.TryGetProperty("id", out var roundIdValue) ? roundIdValue.ToString() : "";
+                    var start = ParseApiDate(roundValue, "startAt");
+                    var finish = ParseApiDate(roundValue, "finishAt");
+                    if (string.IsNullOrWhiteSpace(roundId) || start is null || finish is null) continue;
+                    _rounds[id] = new LotteryRound(roundId, start.Value, finish.Value);
+                }
+            }
+            _lastRoundFetchUtc = DateTimeOffset.UtcNow;
+            return GetCachedRound(lotteryId);
+        }
+        finally { _roundSync.Release(); }
+    }
+
+    private static DateTimeOffset? ParseApiDate(JsonElement element, string property)
+    {
+        if (!element.TryGetProperty(property, out var value)) return null;
+        return DateTimeOffset.TryParse(value.ToString(), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+            out var parsed) ? parsed : null;
     }
 
     public async Task<(bool Success, string Message, bool Retryable)> JoinAsync(Lottery lottery, string jwt, CancellationToken token = default)
