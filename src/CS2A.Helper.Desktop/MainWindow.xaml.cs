@@ -60,6 +60,7 @@ public partial class MainWindow : Window
     private string? _pendingProfileId;
     private string? _pendingRegistrationJwt;
     private string? _pendingRegistrationUsername;
+    private string? _replacedProfileId;
     private string? BrowserProfileId => _pendingProfileId ?? CredentialStore.GetActiveAccount()?.Id;
     private WebView2CompositionControl SiteBrowser => _authBrowser ?? throw new InvalidOperationException("Браузер профиля ещё не открыт.");
     private string ChatTemplateSecretKey => "chat-template:" + (BrowserProfileId ?? "default");
@@ -563,12 +564,13 @@ public partial class MainWindow : Window
 
     private void EnsureSingleAccountDraft()
     {
-        if (BrowserProfileId is not null) return;
+        if (_pendingProfileId is not null) return;
+        _replacedProfileId = CredentialStore.GetActiveAccount()?.Id;
         var draft = AccountStore.CreatePendingAccount();
         _pendingProfileId = draft.Id;
         _pendingRegistrationJwt = null;
         _pendingRegistrationUsername = null;
-        AccountProxyStatusText.Text = "Черновик аккаунта создан. Укажи прокси и открой браузер.";
+        AccountProxyStatusText.Text = "Черновик регистрации создан. Текущий аккаунт останется активным до сохранения нового.";
     }
 
     private async void AccountProxyBrowser_Click(object sender, RoutedEventArgs e)
@@ -868,7 +870,16 @@ public partial class MainWindow : Window
             var saved = CredentialStore.SaveForProfile(profileId, _pendingRegistrationJwt, _pendingRegistrationUsername);
             if (saved is null || !CredentialStore.SetActive(profileId)) throw new InvalidOperationException("Не удалось сохранить регистрацию профиля.");
             _pendingProfileId = null; _pendingRegistrationJwt = null; _pendingRegistrationUsername = null;
-            _api.InvalidateProfile(profileId); ResetAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
+            _api.InvalidateProfile(profileId);
+            if (!MultiAccountEnabled && !string.IsNullOrWhiteSpace(_replacedProfileId) && _replacedProfileId != profileId)
+            {
+                var replaced = _replacedProfileId;
+                AccountStore.Remove(replaced);
+                DeleteProfileLocalData(replaced);
+                _api.InvalidateProfile(replaced);
+            }
+            _replacedProfileId = null;
+            ResetAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
             await LinkCurrentAccountAsync("сохранение новой регистрации");
             SetAccountStatus("Профиль активирован", $"Регистрация сохранена: {saved.DisplayName}. Прокси и авторизация закреплены за профилем.");
             ProfileProxyStatusText.Text = "Регистрация сохранена. Этот профиль теперь активен; браузер открывается только вручную.";
