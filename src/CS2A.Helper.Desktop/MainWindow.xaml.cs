@@ -1123,9 +1123,9 @@ public partial class MainWindow : Window
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, options);
             await browser.EnsureCoreWebView2Async(environment);
             browser.CoreWebView2.WebMessageReceived += AuthBrowser_WebMessageReceived;
-            ConfigureProxyAuthentication(_authBrowser.CoreWebView2, proxyUrl);
-            _authBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-            _authBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            ConfigureProxyAuthentication(browser.CoreWebView2, proxyUrl);
+            browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
 
             const string bridge = """
                 (() => {
@@ -1136,20 +1136,20 @@ public partial class MainWindow : Window
                   };
                 })();
                 """;
-            await _authBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
             var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
             if (!File.Exists(injectionPath))
                 throw new FileNotFoundException("Не найден модуль авторизации браузера.", injectionPath);
-            await _authBrowser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(await File.ReadAllTextAsync(injectionPath));
+            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(await File.ReadAllTextAsync(injectionPath));
 
             var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? handler = null;
             handler = (_, args) =>
             {
-                _authBrowser.CoreWebView2.NavigationCompleted -= handler;
+                browser.CoreWebView2.NavigationCompleted -= handler;
                 navigation.TrySetResult(args.IsSuccess);
             };
-            _authBrowser.CoreWebView2.NavigationCompleted += handler;
+            browser.CoreWebView2.NavigationCompleted += handler;
             browser.Source = new Uri("https://cs2a.run");
             if (!await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45)))
                 throw new InvalidOperationException("Сайт не завершил загрузку в браузере авторизации.");
