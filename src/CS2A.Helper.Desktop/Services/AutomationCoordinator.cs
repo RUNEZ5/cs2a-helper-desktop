@@ -191,6 +191,7 @@ public sealed class AutomationCoordinator : IDisposable
                     _logger.Write("farm", "Плановая проверка пропущена: аккаунт не подключён", "warning");
                 else
                 {
+                    token.ThrowIfCancellationRequested();
                     _logger.Write("farm", "Запущена плановая проверка ежедневного яйца", "info");
                     await _farm.ClaimOpenDailyEggAsync(jwt, sellProvider(), token, requestProfileId);
                 }
@@ -233,6 +234,7 @@ public sealed class AutomationCoordinator : IDisposable
                     else
                     {
                         var round = await _raffles.GetRoundAsync(lottery.Id, jwt, token, requestProfileId);
+                        token.ThrowIfCancellationRequested();
                         if (round is null)
                         {
                             _logger.Write("raffles", $"{lottery.Name}: сервер пока не сообщил текущий раунд", "warning");
@@ -323,6 +325,7 @@ public sealed class AutomationCoordinator : IDisposable
         await _raffleQueue.WaitAsync(token);
         try
         {
+            token.ThrowIfCancellationRequested();
             _logger.Write("raffles", $"{lottery.Name}: отправка заявки для раунда {round.Id}", "info");
             var result = await _raffles.JoinAsync(lottery, jwt, token, profileId);
             if (result.Retryable) return true;
