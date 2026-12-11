@@ -18,7 +18,7 @@ public sealed class PromoActivationService
 
     public PromoActivationService(Cs2aApiClient api, AppLogger logger) { _api = api; _logger = logger; }
 
-    public async Task<PromoActivationResult> ActivateAsync(string rawCode, string mirror, string jwt, int intervalSeconds, CancellationToken token = default)
+    public async Task<PromoActivationResult> ActivateAsync(string rawCode, string mirror, string jwt, int intervalSeconds, CancellationToken token = default, string? profileId = null)
     {
         var code = PromoCodeParser.Normalize(rawCode);
         if (code is null) return new(rawCode, false, "текст не распознан как промокод", 0);
@@ -37,7 +37,7 @@ public sealed class PromoActivationService
             }
             _lastSent = DateTimeOffset.UtcNow;
 
-            var (status, body) = await _api.PostAsync("/discount", jwt, new { code }, mirror, token);
+            var (status, body) = await _api.PostAsync("/discount", jwt, new { code }, mirror, token, profileId);
             using var doc = TryJson(body);
             var root = doc?.RootElement ?? default;
             var data = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var inner) && inner.ValueKind == JsonValueKind.Object ? inner : root;

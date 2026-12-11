@@ -38,6 +38,8 @@ public static class CredentialStore
         catch { return null; }
     }
 
+    public static string? LoadForProfile(string accountId) => AccountStore.LoadToken(accountId);
+    public static AccountProfile? SaveForProfile(string accountId, string token, string? username = null) => AccountStore.SaveTokenForAccount(accountId, token, username);
     public static AccountProfile CreateAccount() => AccountStore.CreateAccount();
     public static IReadOnlyList<AccountProfile> GetAccounts() => AccountStore.GetAccounts();
     public static AccountProfile? GetActiveAccount() => AccountStore.GetActiveAccount();

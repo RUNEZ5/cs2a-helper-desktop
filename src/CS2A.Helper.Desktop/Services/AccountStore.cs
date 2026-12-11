@@ -2,12 +2,16 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CS2A.Helper.Desktop.Services;
 
 public sealed record AccountProfile(string Id, string Username, DateTimeOffset AddedAt)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Username) ? "Аккаунт CS2A" : Username;
+    [JsonIgnore] public string ProxyUrl { get; init; } = "";
+    [JsonIgnore] public bool ProxyDecryptionFailed { get; init; }
+    public string ProxyProtected { get; init; } = "";
 }
 
 public static class AccountStore
@@ -36,6 +40,36 @@ public static class AccountStore
         {
             var state = ReadState();
             return state.Accounts.FirstOrDefault(x => x.Id == state.ActiveAccountId);
+        }
+    }
+
+    public static string? GetProxy(string accountId)
+    {
+        lock (Sync)
+        {
+            var account = ReadState().Accounts.FirstOrDefault(x => x.Id == accountId);
+            if (account is null && accountId is not "default" and not "unlinked")
+                throw new InvalidOperationException("Профиль удалён или недоступен. Запрос через него заблокирован.");
+            if (account?.ProxyDecryptionFailed == true)
+                throw new CryptographicException("Не удалось расшифровать сохранённый прокси. Повторно введи его в настройках профиля.");
+            return account?.ProxyUrl;
+        }
+    }
+
+    public static bool SetProxy(string accountId, string? proxyUrl)
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var index = state.Accounts.FindIndex(x => x.Id == accountId);
+            if (index < 0) return false;
+            var value = (proxyUrl ?? "").Trim();
+            var protectedValue = string.IsNullOrWhiteSpace(value)
+                ? ""
+                : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+            state.Accounts[index] = state.Accounts[index] with { ProxyUrl = value, ProxyProtected = protectedValue, ProxyDecryptionFailed = false };
+            SaveState(state);
+            return true;
         }
     }
 
@@ -98,6 +132,26 @@ public static class AccountStore
         }
     }
 
+    public static AccountProfile? SaveTokenForAccount(string accountId, string token, string? username = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        lock (Sync)
+        {
+            var state = ReadState();
+            var index = state.Accounts.FindIndex(x => x.Id == accountId);
+            if (index < 0) return null;
+            var account = state.Accounts[index];
+            if (!string.IsNullOrWhiteSpace(username))
+                account = account with { Username = username.Trim() };
+            state.Accounts[index] = account;
+            var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser);
+            WriteAtomic(TokenPath(accountId), encrypted);
+            SaveState(state);
+            return account;
+        }
+    }
+
     public static AccountProfile CreateAccount()
     {
         lock (Sync)
@@ -145,7 +199,19 @@ public static class AccountStore
         try
         {
             if (!File.Exists(StatePath)) return new();
-            return JsonSerializer.Deserialize<StoreState>(File.ReadAllText(StatePath), JsonOptions) ?? new();
+            var state = JsonSerializer.Deserialize<StoreState>(File.ReadAllText(StatePath), JsonOptions) ?? new();
+            state.Accounts = state.Accounts.Select(account =>
+            {
+                try
+                {
+                    var proxy = string.IsNullOrWhiteSpace(account.ProxyProtected)
+                        ? ""
+                        : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(account.ProxyProtected), null, DataProtectionScope.CurrentUser));
+                    return account with { ProxyUrl = proxy };
+                }
+                catch { return account with { ProxyUrl = "", ProxyDecryptionFailed = true }; }
+            }).ToList();
+            return state;
         }
         catch { return new(); }
     }
@@ -169,8 +235,7 @@ public static class AccountStore
         catch { return null; }
     }
 
-    private static string TokenPath(string accountId) =>
-        Path.Combine(TokensFolder, accountId + ".dat");
+    private static string TokenPath(string accountId) => Path.Combine(TokensFolder, accountId + ".dat");
 
     private static void WriteAtomic(string path, byte[] bytes)
     {

@@ -3,6 +3,15 @@ using System.Text.Json;
 
 namespace CS2A.Helper.Desktop.Services;
 
+public sealed class ProfileAutomationSettings
+{
+    public bool FarmAutoClaim { get; set; }
+    public bool FarmAutoSell { get; set; }
+    public bool RafflesAutoJoin { get; set; }
+    public int SpamIntervalSeconds { get; set; } = 5;
+    public List<int> AutoRaffleIds { get; set; } = [];
+}
+
 public sealed class LocalSettings
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -13,6 +22,10 @@ public sealed class LocalSettings
     public bool FarmAutoSell { get; set; }
     public bool RafflesAutoJoin { get; set; }
     public List<int> AutoRaffleIds { get; set; } = [];
+    public Dictionary<string, ProfileAutomationSettings> ProfileAutomation { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, long> RaffleEnabledAtUtc { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> RaffleTerminalRounds { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> RafflePendingRounds { get; set; } = new(StringComparer.Ordinal);
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool NotificationsEnabled { get; set; } = true;
@@ -32,9 +45,12 @@ public sealed class LocalSettings
 
     public void Save()
     {
-        Directory.CreateDirectory(Folder);
-        var temp = FilePath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
-        File.Move(temp, FilePath, true);
+        lock (this)
+        {
+            Directory.CreateDirectory(Folder);
+            var temp = FilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
+            File.Move(temp, FilePath, true);
+        }
     }
 }
