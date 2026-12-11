@@ -641,6 +641,7 @@ public partial class MainWindow : Window
         var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
         DisableProfileAutomation(nextProfileId);
         LoadActiveProfileSettings();
+        LoadProtectedFields();
         JwtTokenBox.Clear();
         RefreshAccountsList();
         TopStatusText.Text = "Ожидание авторизации";
@@ -810,6 +811,8 @@ public partial class MainWindow : Window
         StopAccountBoundAutomation();
         var profile = CredentialStore.CreateAccount();
         LoadActiveProfileSettings(migrateDefault: !hadProfiles);
+        LoadProtectedFields();
+        JwtTokenBox.Clear();
         ResetBrowserForAccount();
         RefreshAccountsList();
         SetAccountStatus("Новый профиль", $"Выполнен переход на профиль {profile.DisplayName}. Войди в нужный аккаунт CS2A.");
@@ -848,6 +851,8 @@ public partial class MainWindow : Window
         ResetBrowserForAccount();
         DisableProfileAutomation(selected.Id);
         LoadActiveProfileSettings();
+        LoadProtectedFields();
+        JwtTokenBox.Clear();
         RefreshAccountsList();
         var token = CredentialStore.Load();
         SetAccountStatus(string.IsNullOrWhiteSpace(token) ? "Ожидание авторизации" : "Аккаунт подключён",
@@ -892,6 +897,8 @@ public partial class MainWindow : Window
             var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
             DisableProfileAutomation(nextProfileId);
             LoadActiveProfileSettings();
+            LoadProtectedFields();
+            JwtTokenBox.Clear();
         }
         RefreshAccountsList();
         var next = CredentialStore.GetActiveAccount();
@@ -1381,6 +1388,7 @@ public partial class MainWindow : Window
 
             var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
             CredentialStore.SaveForProfile(_authBrowserProfileId, token, username);
+            JwtTokenBox.Clear();
             RefreshAccountsList();
             var active = CredentialStore.GetActiveAccount();
             SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
@@ -1509,6 +1517,7 @@ public partial class MainWindow : Window
                             CredentialStore.SaveForProfile(activeProfileId, token, username);
                         else
                             CredentialStore.Save(token, username);
+                        JwtTokenBox.Clear();
                         RefreshAccountsList();
                         var active = CredentialStore.GetActiveAccount();
                         SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
