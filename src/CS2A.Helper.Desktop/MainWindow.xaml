@@ -57,7 +57,7 @@
       <Border Height="1" Background="#2A3745" Margin="8,17,8,17"/>
       <TextBlock Text="УПРАВЛЕНИЕ" Style="{StaticResource Eyebrow}" Margin="12,0,0,12"/>
       <Button x:Name="NavAccount" Content="06   Аккаунт" Tag="Account" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
-      <Button x:Name="NavAccounts" Content="07   Аккаунты" Tag="Accounts" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
+      <Button x:Name="NavAccounts" Content="07   Профили" Tag="Accounts" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
       <Button x:Name="NavSettings" Content="08   Настройки" Tag="Settings" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
       <Button x:Name="NavLogs" Content="09   Журнал событий" Tag="Logs" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
      </StackPanel>
@@ -387,13 +387,13 @@
        </StackPanel>
 
        <StackPanel x:Name="AccountsPage" Visibility="Collapsed">
-        <TextBlock Text="АККАУНТЫ / ПРОФИЛИ CS2A" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
-        <TextBlock Text="Переключение аккаунтов" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
+        <TextBlock Text="ПРОФИЛИ / CS2A" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
+        <TextBlock Text="Управление профилями" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
           <TextBlock Text="СОХРАНЁННЫЕ ПРОФИЛИ" Style="{StaticResource Eyebrow}"/>
           <TextBlock Text="У каждого профиля отдельный JWT, cookies и сессия встроенного браузера. При переключении автоматизации текущего профиля останавливаются." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,12"/>
-          <ComboBox x:Name="AccountsList" Height="40" Padding="9,5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName"/>
+          <ListBox x:Name="AccountsList" Height="132" Padding="5" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
           <StackPanel Orientation="Horizontal" Margin="0,10,0,15">
            <Button Content="ДОБАВИТЬ ПРОФИЛЬ" Style="{StaticResource PrimaryButton}" Click="AccountAdd_Click"/>
            <Button Content="ПЕРЕКЛЮЧИТЬ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountSwitch_Click"/>
