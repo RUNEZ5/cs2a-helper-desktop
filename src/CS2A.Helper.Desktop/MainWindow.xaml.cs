@@ -231,6 +231,20 @@ public partial class MainWindow : Window
         };
     }
 
+    private void DisableProfileAutomation(string? profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return;
+        if (_settings.ProfileAutomation.TryGetValue(profileId, out var profileSettings))
+        {
+            profileSettings.FarmAutoClaim = false;
+            profileSettings.RafflesAutoJoin = false;
+            _settings.ProfileAutomation[profileId] = profileSettings;
+        }
+        _settings.FarmAutoClaim = false;
+        _settings.RafflesAutoJoin = false;
+        _settings.Save();
+    }
+
     private void LoadActiveProfileSettings(bool migrateLegacy = false, bool migrateDefault = false)
     {
         var profileId = CredentialStore.GetActiveAccount()?.Id ?? "default";
@@ -605,6 +619,8 @@ public partial class MainWindow : Window
         }
         ResetBrowserForAccount();
         CredentialStore.Clear();
+        var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
+        DisableProfileAutomation(nextProfileId);
         LoadActiveProfileSettings();
         JwtTokenBox.Clear();
         RefreshAccountsList();
@@ -764,7 +780,9 @@ public partial class MainWindow : Window
         }
 
         var hadProfiles = CredentialStore.GetAccounts().Count > 0;
+        var previousProfileId = CredentialStore.GetActiveAccount()?.Id;
         SaveActiveProfileSettings();
+        DisableProfileAutomation(previousProfileId);
         StopAccountBoundAutomation();
         var profile = CredentialStore.CreateAccount();
         LoadActiveProfileSettings(migrateDefault: !hadProfiles);
@@ -793,7 +811,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        var previousProfileId = CredentialStore.GetActiveAccount()?.Id;
         SaveActiveProfileSettings();
+        DisableProfileAutomation(previousProfileId);
         StopAccountBoundAutomation();
         if (!CredentialStore.SetActive(selected.Id))
         {
@@ -802,6 +822,7 @@ public partial class MainWindow : Window
         }
 
         ResetBrowserForAccount();
+        DisableProfileAutomation(selected.Id);
         LoadActiveProfileSettings();
         RefreshAccountsList();
         var token = CredentialStore.Load();
@@ -839,7 +860,12 @@ public partial class MainWindow : Window
         _settings.ProfileAutomation.Remove(selected.Id);
         _settings.Save();
         _api.InvalidateProfile(selected.Id);
-        if (removingActive) LoadActiveProfileSettings();
+        if (removingActive)
+        {
+            var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
+            DisableProfileAutomation(nextProfileId);
+            LoadActiveProfileSettings();
+        }
         RefreshAccountsList();
         var next = CredentialStore.GetActiveAccount();
         var token = CredentialStore.Load();
