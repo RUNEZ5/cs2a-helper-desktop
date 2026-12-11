@@ -359,14 +359,9 @@
           <TextBlock x:Name="SubscriptionInfoText" Text="Проверяем подписку…" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,7,0,15"/>
           <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
           <TextBlock Text="ТЕКУЩИЙ АККАУНТ CS2A" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Для подписки без мультиаккаунта регистрация и запись формата чата выполняются здесь. Укажи прокси, открой браузер вручную и сохрани регистрацию после входа." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,10" TextWrapping="Wrap"/>
-          <TextBlock Text="ПРОКСИ АККАУНТА" Style="{StaticResource Eyebrow}"/>
-          <TextBox x:Name="AccountProxyBox" Style="{StaticResource FieldBox}" MinHeight="40" ToolTip="212.47.232.28:80 или socks5://host:port"/>
-          <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
-           <Button Content="ОТКРЫТЬ БРАУЗЕР С ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="AccountProxyBrowser_Click"/>
-           <Button Content="ПРОВЕРИТЬ ПРОКСИ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountProxyTest_Click"/>
-          </StackPanel>
-          <TextBlock x:Name="AccountProxyStatusText" Text="Прокси не задан." FontSize="11" Foreground="#94A1AF" Margin="0,0,0,10" TextWrapping="Wrap"/>
+          <TextBlock Text="Для подписки с одним аккаунтом прокси не требуется. Авторизация и запись формата чата выполняются через обычное подключение." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,10" TextWrapping="Wrap"/>
+          <Button Content="ОТКРЫТЬ БРАУЗЕР ДЛЯ АВТОРИЗАЦИИ" Style="{StaticResource PrimaryButton}" Click="AccountProxyBrowser_Click" Margin="0,0,0,10"/>
+          <TextBlock x:Name="AccountProxyStatusText" Text="Браузер ещё не открыт." FontSize="11" Foreground="#94A1AF" Margin="0,0,0,10" TextWrapping="Wrap"/>
           <Button Content="ЗАПОМНИТЬ РЕГИСТРАЦИЮ И АКТИВИРОВАТЬ" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,12" Click="SaveRegistration_Click"/>
           <Border Background="#0C131D" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="420" Margin="0,0,0,12" ClipToBounds="True"><Grid x:Name="AccountAuthBrowserHost"/></Border>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
