@@ -8,6 +8,7 @@ namespace CS2A.Helper.Desktop.Services;
 public sealed record AccountProfile(string Id, string Username, DateTimeOffset AddedAt)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Username) ? "Аккаунт CS2A" : Username;
+    public string ProxyUrl { get; init; } = "";
 }
 
 public static class AccountStore
@@ -36,6 +37,24 @@ public static class AccountStore
         {
             var state = ReadState();
             return state.Accounts.FirstOrDefault(x => x.Id == state.ActiveAccountId);
+        }
+    }
+
+    public static string? GetProxy(string accountId)
+    {
+        lock (Sync) return ReadState().Accounts.FirstOrDefault(x => x.Id == accountId)?.ProxyUrl;
+    }
+
+    public static bool SetProxy(string accountId, string? proxyUrl)
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var index = state.Accounts.FindIndex(x => x.Id == accountId);
+            if (index < 0) return false;
+            state.Accounts[index] = state.Accounts[index] with { ProxyUrl = (proxyUrl ?? "").Trim() };
+            SaveState(state);
+            return true;
         }
     }
 
@@ -169,8 +188,7 @@ public static class AccountStore
         catch { return null; }
     }
 
-    private static string TokenPath(string accountId) =>
-        Path.Combine(TokensFolder, accountId + ".dat");
+    private static string TokenPath(string accountId) => Path.Combine(TokensFolder, accountId + ".dat");
 
     private static void WriteAtomic(string path, byte[] bytes)
     {
