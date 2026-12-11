@@ -630,7 +630,11 @@ public partial class MainWindow : Window
         if (activeProfile is not null)
         {
             _api.InvalidateProfile(activeProfile.Id);
-            _settings.ProfileAutomation.Remove(activeProfile.Id);
+            lock (_settings)
+            {
+                _settings.ProfileAutomation.Remove(activeProfile.Id);
+                _settings.Save();
+            }
         }
         ResetBrowserForAccount();
         CredentialStore.Clear();
@@ -877,8 +881,11 @@ public partial class MainWindow : Window
             ResetBrowserForAccount();
         }
         AccountStore.Remove(selected.Id);
-        _settings.ProfileAutomation.Remove(selected.Id);
-        _settings.Save();
+        lock (_settings)
+        {
+            _settings.ProfileAutomation.Remove(selected.Id);
+            _settings.Save();
+        }
         _api.InvalidateProfile(selected.Id);
         if (removingActive)
         {
