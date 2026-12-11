@@ -541,7 +541,7 @@ public partial class MainWindow : Window
         }
         MainScroll.ScrollToTop();
 
-        if (key == "Account") JwtTokenBox.Text = CredentialStore.Load() ?? "";
+        if (key == "Account") { JwtTokenBox.Text = CredentialStore.Load() ?? ""; AccountProxyBox.Text = CredentialStore.GetActiveAccount()?.ProxyUrl ?? ""; }
         if (key == "Accounts") { RefreshAccountsList(); LoadActiveProfileProxy(); }
         if (key == "Promo" && _settings.TelegramAutoMonitor && !_telegram.IsReady)
             TelegramStatusText.Text = "Автоматический мониторинг включён в настройках, ожидается подключение.";
@@ -558,7 +558,40 @@ public partial class MainWindow : Window
 
     private void OpenBrowserLogin_Click(object sender, RoutedEventArgs e)
     {
-        ShowPage("Accounts");
+        if (MultiAccountEnabled) ShowPage("Accounts"); else ShowPage("Account");
+    }
+
+    private void EnsureSingleAccountDraft()
+    {
+        if (BrowserProfileId is not null) return;
+        var draft = AccountStore.CreatePendingAccount();
+        _pendingProfileId = draft.Id;
+        _pendingRegistrationJwt = null;
+        _pendingRegistrationUsername = null;
+        AccountProxyStatusText.Text = "Черновик аккаунта создан. Укажи прокси и открой браузер.";
+    }
+
+    private async void AccountProxyBrowser_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureSingleAccountDraft();
+        ProfileProxyBox.Text = AccountProxyBox.Text;
+        await ProfileAuthBrowser_Click(sender, e);
+        AccountProxyStatusText.Text = ProfileProxyStatusText.Text;
+    }
+
+    private async void AccountProxyTest_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureSingleAccountDraft();
+        var proxy = AccountProxyBox.Text.Trim();
+        try
+        {
+            _ = ProxyEndpoint.Parse(proxy);
+            if (string.IsNullOrWhiteSpace(proxy)) throw new UriFormatException("Укажи прокси.");
+            AccountProxyStatusText.Text = "Проверяю прокси…";
+            var result = await _api.TestProxyAsync(BrowserProfileId!, proxy);
+            AccountProxyStatusText.Text = result.Success ? $"Прокси доступен · {result.ElapsedMs} мс." : $"Проверка не пройдена: {result.Message}";
+        }
+        catch (Exception ex) { AccountProxyStatusText.Text = ex.Message; }
     }
 
     private async void ProfileAuthBrowser_Click(object sender, RoutedEventArgs e)
@@ -679,6 +712,7 @@ public partial class MainWindow : Window
     {
         var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
         ProfileProxyBox.Text = profile?.ProxyUrl ?? "";
+        AccountProxyBox.Text = profile?.ProxyUrl ?? "";
         ProfileProxyStatusText.Text = profile?.ProxyDecryptionFailed == true
             ? "Не удалось расшифровать сохранённый прокси. Запросы через профиль заблокированы до повторного ввода прокси."
             : string.IsNullOrWhiteSpace(profile?.ProxyUrl)
@@ -794,7 +828,7 @@ public partial class MainWindow : Window
                 _authBrowser.CoreWebView2.WebMessageReceived -= AuthBrowser_WebMessageReceived;
                 _authBrowser.CoreWebView2.WebMessageReceived -= Browser_WebMessageReceived;
             }
-            ProfileAuthBrowserHost.Children.Remove(_authBrowser);
+            if (_authBrowser.Parent is Panel parent) parent.Children.Remove(_authBrowser);
             _authBrowser.Dispose();
         }
         catch (Exception ex)
@@ -827,7 +861,7 @@ public partial class MainWindow : Window
         var profileId = _pendingProfileId;
         try
         {
-            var proxy = ProfileProxyBox.Text.Trim(); _ = ProxyEndpoint.Parse(proxy);
+            var proxy = MultiAccountEnabled ? ProfileProxyBox.Text.Trim() : AccountProxyBox.Text.Trim(); _ = ProxyEndpoint.Parse(proxy);
             if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Черновик профиля не найден.");
             var saved = CredentialStore.SaveForProfile(profileId, _pendingRegistrationJwt, _pendingRegistrationUsername);
             if (saved is null || !CredentialStore.SetActive(profileId)) throw new InvalidOperationException("Не удалось сохранить регистрацию профиля.");
@@ -1301,9 +1335,10 @@ public partial class MainWindow : Window
             {
                 DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
             };
-            ProfileAuthBrowserHost.Children.Clear();
+            var browserHost = MultiAccountEnabled ? ProfileAuthBrowserHost : AccountAuthBrowserHost;
+            browserHost.Children.Clear();
             _authBrowser = browser;
-            ProfileAuthBrowserHost.Children.Add(browser);
+            browserHost.Children.Add(browser);
 
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", "Auth", accountId);
