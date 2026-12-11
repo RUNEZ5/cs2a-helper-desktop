@@ -101,8 +101,8 @@ public sealed class Cs2aApiClient : IDisposable
         if (endpoint is { IsSocks: true } socks)
         {
             // SOCKS4/4a/5 are handled at the socket layer so TLS remains end-to-end.
-            handler.ConnectCallback = (context, token) =>
-                ProxyEndpoint.ConnectSocksAsync(socks, context.DnsEndPoint, token);
+            handler.ConnectCallback = async (context, token) =>
+                await ProxyEndpoint.ConnectSocksAsync(socks, context.DnsEndPoint, token);
         }
         else if (endpoint is not null)
         {
