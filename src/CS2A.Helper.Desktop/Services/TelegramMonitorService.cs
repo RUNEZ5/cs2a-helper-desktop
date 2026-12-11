@@ -347,6 +347,7 @@ public sealed class TelegramMonitorService : IDisposable
             }
 
             var jwt = CredentialStore.Load();
+            var profileId = CredentialStore.GetActiveAccount()?.Id;
             if (string.IsNullOrWhiteSpace(jwt))
             {
                 Publish("Найден промокод, но не подключён аккаунт CS2A.");
@@ -362,7 +363,7 @@ public sealed class TelegramMonitorService : IDisposable
                 _logger.Write("promo", $"Найден код: {code} · новый пост", "ok");
             }
 
-            var result = await _promo.ActivateAsync(code, _mirror, jwt, _interval, token);
+            var result = await _promo.ActivateAsync(code, _mirror, jwt, _interval, token, profileId);
             CodeFound?.Invoke($"{result.Code}: {result.Message}");
         }
     }
