@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _raffleStateTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly ObservableCollection<Lottery> _raffleCards = new(Catalog.Lotteries);
+    private bool _raffleStateRefreshInProgress;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _spamPending = new();
     private CancellationTokenSource? _spamCts;
     private int _spamRequestId;
@@ -882,8 +883,10 @@ public partial class MainWindow : Window
 
     private async void RaffleStateTimer_Tick(object? sender, EventArgs e)
     {
+        if (_raffleStateRefreshInProgress) return;
         var jwt = CredentialStore.Load();
         if (string.IsNullOrWhiteSpace(jwt)) return;
+        _raffleStateRefreshInProgress = true;
         try
         {
             await _raffleService.GetRoundAsync(Catalog.Lotteries[0].Id, jwt);
@@ -893,6 +896,7 @@ public partial class MainWindow : Window
         {
             _logger.Write("raffles", $"Не удалось обновить таймеры раундов: {ex.Message}", "warning");
         }
+        finally { _raffleStateRefreshInProgress = false; }
     }
 
     private void RefreshRaffleTimerLabels()
@@ -1102,12 +1106,13 @@ public partial class MainWindow : Window
 
         try
         {
-            _authBrowser = new WebView2CompositionControl
+            var browser = new WebView2CompositionControl
             {
                 DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
             };
             ProfileAuthBrowserHost.Children.Clear();
-            ProfileAuthBrowserHost.Children.Add(_authBrowser);
+            _authBrowser = browser;
+            ProfileAuthBrowserHost.Children.Add(browser);
 
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", "Auth", accountId);
@@ -1116,8 +1121,8 @@ public partial class MainWindow : Window
             var proxyUrl = AccountStore.GetProxy(accountId);
             var options = CreateWebView2EnvironmentOptions(proxyUrl);
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, options);
-            await _authBrowser.EnsureCoreWebView2Async(environment);
-            _authBrowser.CoreWebView2.WebMessageReceived += AuthBrowser_WebMessageReceived;
+            await browser.EnsureCoreWebView2Async(environment);
+            browser.CoreWebView2.WebMessageReceived += AuthBrowser_WebMessageReceived;
             ConfigureProxyAuthentication(_authBrowser.CoreWebView2, proxyUrl);
             _authBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _authBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -1145,12 +1150,12 @@ public partial class MainWindow : Window
                 navigation.TrySetResult(args.IsSuccess);
             };
             _authBrowser.CoreWebView2.NavigationCompleted += handler;
-            _authBrowser.Source = new Uri("https://cs2a.run");
+            browser.Source = new Uri("https://cs2a.run");
             if (!await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45)))
                 throw new InvalidOperationException("Сайт не завершил загрузку в браузере авторизации.");
 
+            if (!ReferenceEquals(_authBrowser, browser) || CredentialStore.GetActiveAccount()?.Id != accountId) return;
             _authBrowserReady = true;
-            _authBrowserProfileId = accountId;
             ProfileProxyStatusText.Text = "Браузер авторизации готов. Войди в нужный аккаунт CS2A.";
         }
         catch (Exception ex)
