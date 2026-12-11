@@ -1491,7 +1491,7 @@ public partial class MainWindow : Window
                 LoadActiveProfileSettings(migrateDefault: true);
                 ApplyAutomationSettings();
             }
-            ProfileProxyStatusText.Text = "Авторизация успешна. Данные профиля сохранены локально."
+            ProfileProxyStatusText.Text = "Авторизация успешна. Данные профиля сохранены локально.";
             _logger.Write("account", $"Сессия CS2A сохранена для профиля {active?.DisplayName ?? "CS2A"}", "ok");
         }
         catch (Exception ex) { _logger.Write("account", $"Ошибка захвата сессии: {ex.Message}", "bad"); }
