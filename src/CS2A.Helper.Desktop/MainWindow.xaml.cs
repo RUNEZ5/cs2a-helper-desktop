@@ -1093,13 +1093,10 @@ public partial class MainWindow : Window
                         ? $"До конца: {(int)remaining.TotalDays}д {remaining:hh\\:mm\\:ss}"
                         : $"До конца: {remaining:hh\\:mm\\:ss}";
                 }
-                else if (now <= round.FinishAt.AddSeconds(15))
-                {
-                    label = "ИДЁТ ПРОКРУТКА";
-                }
                 else
                 {
-                    label = "ОЖИДАНИЕ НОВОГО РАУНДА";
+                    // Keep the spinner state until the server reports a different round ID.
+                    label = "ИДЁТ ПРОКРУТКА";
                 }
             }
             if (item.RoundTimerText != label)
