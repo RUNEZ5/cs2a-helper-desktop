@@ -698,8 +698,24 @@ public partial class MainWindow : Window
         FooterStatusText.Text = "Аккаунт отключён";
     }
 
-    private void AccountsList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+    private void AccountsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (AccountsList.SelectedItem is AccountProfile selected && selected.IsPending)
+        {
+            _pendingProfileId = selected.Id;
+            _pendingRegistrationJwt = null;
+            _pendingRegistrationUsername = null;
+            _replacedProfileId = MultiAccountEnabled ? null : CredentialStore.GetActiveAccount()?.Id;
+        }
+        else if (AccountsList.SelectedItem is AccountProfile active && active.Id != _pendingProfileId)
+        {
+            _pendingProfileId = null;
+            _pendingRegistrationJwt = null;
+            _pendingRegistrationUsername = null;
+            _replacedProfileId = null;
+        }
         LoadActiveProfileProxy();
+    }
 
     private void RefreshAccountsList(string? preferredProfileId = null)
     {
@@ -896,6 +912,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (selected.IsPending)
+        {
+            MessageBox.Show(this, "Это незавершённая регистрация. Открой браузер с прокси и нажми «Запомнить регистрацию».", "Профиль не активирован", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         var current = CredentialStore.GetActiveAccount();
         if (current?.Id == selected.Id) return;
         if (!MultiAccountEnabled)
