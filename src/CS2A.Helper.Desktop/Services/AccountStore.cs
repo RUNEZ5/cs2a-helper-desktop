@@ -152,6 +152,20 @@ public static class AccountStore
         }
     }
 
+    // Creates a registration draft without changing the currently active account.
+    public static AccountProfile CreatePendingAccount()
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var account = new AccountProfile(Guid.NewGuid().ToString("N"),
+                $"Новая регистрация {state.Accounts.Count + 1}", DateTimeOffset.UtcNow);
+            state.Accounts.Add(account);
+            SaveState(state);
+            return account;
+        }
+    }
+
     public static AccountProfile CreateAccount()
     {
         lock (Sync)
