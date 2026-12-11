@@ -883,6 +883,10 @@ public partial class MainWindow : Window
         {
             var proxy = MultiAccountEnabled ? ProfileProxyBox.Text.Trim() : AccountProxyBox.Text.Trim(); _ = ProxyEndpoint.Parse(proxy);
             if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Черновик профиля не найден.");
+            var previousActiveId = CredentialStore.GetActiveAccount()?.Id;
+            SaveActiveProfileSettings();
+            DisableProfileAutomation(previousActiveId);
+            StopAccountBoundAutomation();
             var saved = CredentialStore.SaveForProfile(profileId, _pendingRegistrationJwt, _pendingRegistrationUsername);
             if (saved is null || !CredentialStore.SetActive(profileId)) throw new InvalidOperationException("Не удалось сохранить регистрацию профиля.");
             _pendingProfileId = null; _pendingRegistrationJwt = null; _pendingRegistrationUsername = null;
