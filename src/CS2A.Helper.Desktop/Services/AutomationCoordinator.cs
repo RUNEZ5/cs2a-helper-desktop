@@ -269,7 +269,7 @@ public sealed class AutomationCoordinator : IDisposable
                                     _settings.RafflePendingRounds[key] = round.Id;
                                     _settings.Save();
                                 }
-                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, token);
+                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, profileId, token);
                             }
 
                             if (retryPending)
