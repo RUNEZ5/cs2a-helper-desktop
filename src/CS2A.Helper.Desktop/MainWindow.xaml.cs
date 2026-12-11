@@ -521,6 +521,8 @@ public partial class MainWindow : Window
     private void Disconnect_Click(object sender, RoutedEventArgs e)
     {
         StopAccountBoundAutomation();
+        var activeProfile = CredentialStore.GetActiveAccount();
+        if (activeProfile is not null) _api.InvalidateProfile(activeProfile.Id);
         ResetBrowserForAccount();
         CredentialStore.Clear();
         JwtTokenBox.Clear();
@@ -748,6 +750,7 @@ public partial class MainWindow : Window
             ResetBrowserForAccount();
         }
         AccountStore.Remove(selected.Id);
+        _api.InvalidateProfile(selected.Id);
         RefreshAccountsList();
         var next = CredentialStore.GetActiveAccount();
         var token = CredentialStore.Load();
