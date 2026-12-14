@@ -127,8 +127,23 @@ public sealed class RaffleService
 
             if (status == HttpStatusCode.Forbidden)
             {
-                var message = "Сервер отклонил участие (HTTP 403): условия не выполнены или доступ запрещён.";
-                _logger.Write("raffles", $"{lottery.Name}: {message}", "info");
+                var conditionError = false;
+                try
+                {
+                    using var forbiddenDoc = JsonDocument.Parse(response.Body);
+                    var forbiddenRoot = forbiddenDoc.RootElement;
+                    var forbiddenData = forbiddenRoot.ValueKind == JsonValueKind.Object &&
+                        forbiddenRoot.TryGetProperty("data", out var forbiddenInner) &&
+                        forbiddenInner.ValueKind == JsonValueKind.Object ? forbiddenInner : forbiddenRoot;
+                    conditionError = ReadString(forbiddenData, "error") == "CONDITION_ERROR" ||
+                        ReadString(forbiddenRoot, "error") == "CONDITION_ERROR";
+                }
+                catch (JsonException) { }
+
+                var message = conditionError
+                    ? "Условия розыгрыша ещё не выполнены (HTTP 403)."
+                    : "Сервер отклонил участие (HTTP 403): доступ запрещён.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", conditionError ? "info" : "bad");
                 return (false, message, false);
             }
 
