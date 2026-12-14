@@ -25,7 +25,7 @@ public sealed class LocalSettings
     public Dictionary<string, ProfileAutomationSettings> ProfileAutomation { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, long> RaffleEnabledAtUtc { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> RaffleTerminalRounds { get; set; } = new(StringComparer.Ordinal);
-    public Dictionary<string, string> RafflePendingRounds { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> RafflePendingRounds { get; set; } = new(StringComparer.Ordinal);\n    // Retry counters are persisted per profile, raffle and server round.\n    public Dictionary<string, int> RaffleAttemptCounts { get; set; } = new(StringComparer.Ordinal);
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool NotificationsEnabled { get; set; } = true;
