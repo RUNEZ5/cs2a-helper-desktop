@@ -225,19 +225,16 @@
             <Button Content="ПОДКЛЮЧИТЬ" Style="{StaticResource PrimaryButton}" Click="TelegramConnect_Click" Margin="0,0,7,0"/>
             <Button Grid.Column="1" Content="ОСТАНОВИТЬ" Style="{StaticResource DangerButton}" Click="TelegramStop_Click"/>
            </Grid>
-           <Grid Margin="0,14,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <StackPanel Margin="0,0,5,0">
-             <TextBlock Text="КОД АВТОРИЗАЦИИ" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
-             <TextBox x:Name="TelegramCodeBox" Style="{StaticResource FieldBox}"/>
-             <Button Content="ПОДТВЕРДИТЬ КОД" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitCode_Click"/>
-            </StackPanel>
-            <StackPanel Grid.Column="1" Margin="5,0,0,0">
-             <TextBlock Text="ПАРОЛЬ 2FA" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
-             <PasswordBox x:Name="TelegramPasswordBox" Background="#0B1119" Foreground="#F0F4F8" BorderBrush="#344356" Padding="12,10"/>
-             <Button Content="ПОДТВЕРДИТЬ 2FA" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitPassword_Click"/>
-            </StackPanel>
-           </Grid>
+           <StackPanel x:Name="TelegramCodePanel" Margin="0,14,0,0" Visibility="Collapsed">
+            <TextBlock Text="КОД АВТОРИЗАЦИИ TELEGRAM" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
+            <TextBox x:Name="TelegramCodeBox" Style="{StaticResource FieldBox}"/>
+            <Button Content="ПОДТВЕРДИТЬ КОД" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitCode_Click"/>
+           </StackPanel>
+           <StackPanel x:Name="TelegramPasswordPanel" Margin="0,14,0,0" Visibility="Collapsed">
+            <TextBlock Text="ПАРОЛЬ ДВУХЭТАПНОЙ АУТЕНТИФИКАЦИИ" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
+            <PasswordBox x:Name="TelegramPasswordBox" Background="#0B1119" Foreground="#F0F4F8" BorderBrush="#344356" Padding="12,10"/>
+            <Button Content="ПОДТВЕРДИТЬ 2FA" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitPassword_Click"/>
+           </StackPanel>
            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
             <Button Content="МОНИТОРИНГ" Style="{StaticResource SecondaryButton}" Click="TelegramMonitorStart_Click"/>
             <Button Content="ПАУЗА" Style="{StaticResource SecondaryButton}" Margin="7,0,0,0" Click="TelegramMonitorPause_Click"/>
