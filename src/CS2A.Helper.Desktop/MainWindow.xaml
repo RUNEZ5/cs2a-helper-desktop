@@ -365,7 +365,12 @@
           </StackPanel>
           <TextBlock x:Name="AccountProxyStatusText" Text="Прокси не задан." FontSize="11" Foreground="#94A1AF" Margin="0,0,0,10" TextWrapping="Wrap"/>
           <Button Content="ЗАПОМНИТЬ РЕГИСТРАЦИЮ И АКТИВИРОВАТЬ" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,12" Click="SaveRegistration_Click"/>
-          <Border Background="#0C131D" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="420" Margin="0,0,0,12" ClipToBounds="True"><Grid x:Name="AccountAuthBrowserHost"/></Border>
+          <Border Background="#080D14" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="420" Margin="0,0,0,12" ClipToBounds="True" Padding="10">
+           <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="ЖУРНАЛ ПРОКСИ И БРАУЗЕРА · HTTPS / TLS / НАВИГАЦИЯ" Foreground="#83A9D6" FontSize="10" FontWeight="Bold" Margin="2,0,0,8"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="AccountProxyBrowserLog"><TextBlock Text="Здесь появятся события проверки прокси и отдельного окна браузера." Foreground="#78899C" FontSize="11" TextWrapping="Wrap" Margin="3"/></StackPanel></ScrollViewer>
+           </DockPanel>
+          </Border>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
           <TextBox x:Name="JwtTokenBox" Style="{StaticResource FieldBox}" MinHeight="43"/>
           <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
@@ -420,8 +425,11 @@
              <Button Grid.Column="1" Content="ВОЙТИ" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" Click="ProfileAuthBrowser_Click"/>
             </Grid>
             <TextBlock Text="Войди в активный профиль. JWT сохраняется автоматически; cookies авторизации копируются только в отдельную сессию браузера чата этого профиля. Для другого профиля сначала нажми «Сделать активным»." FontSize="11" Foreground="#94A1AF" Margin="0,8,0,10" TextWrapping="Wrap"/>
-            <Border Background="#0C131D" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="470" ClipToBounds="True">
-             <Grid x:Name="ProfileAuthBrowserHost"/>
+            <Border Background="#080D14" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="470" ClipToBounds="True" Padding="10">
+             <DockPanel>
+              <TextBlock DockPanel.Dock="Top" Text="ЖУРНАЛ ПРОКСИ И БРАУЗЕРА · HTTPS / TLS / НАВИГАЦИЯ" Foreground="#83A9D6" FontSize="10" FontWeight="Bold" Margin="2,0,0,8"/>
+              <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileProxyBrowserLog"><TextBlock Text="Здесь появятся события проверки прокси и отдельного окна браузера." Foreground="#78899C" FontSize="11" TextWrapping="Wrap" Margin="3"/></StackPanel></ScrollViewer>
+             </DockPanel>
             </Border>
            </StackPanel>
           </Border>
