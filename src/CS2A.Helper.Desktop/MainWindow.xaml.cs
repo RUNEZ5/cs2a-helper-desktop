@@ -55,6 +55,9 @@ public partial class MainWindow : Window
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private WebView2CompositionControl? _authBrowser;
+    private Window? _authBrowserWindow;
+    private Grid? _authBrowserWindowHost;
+    private bool _allowAuthBrowserWindowClose;
     private bool _authBrowserReady;
     private string? _authBrowserProfileId;
     private string? _pendingProfileId;
@@ -840,6 +843,18 @@ public partial class MainWindow : Window
         _authBrowserReady = false;
         _browserReady = false;
         _authBrowserProfileId = null;
+        if (_authBrowserWindow is not null)
+        {
+            _allowAuthBrowserWindowClose = true;
+            try { _authBrowserWindow.Close(); }
+            catch (Exception ex) { _logger.Write("proxy", $"Не удалось закрыть окно браузера: {ex.Message}", "warning"); }
+            finally
+            {
+                _allowAuthBrowserWindowClose = false;
+                _authBrowserWindow = null;
+                _authBrowserWindowHost = null;
+            }
+        }
         if (_authBrowser is null) return;
         try
         {
@@ -1370,7 +1385,11 @@ public partial class MainWindow : Window
             ProfileProxyStatusText.Text = "Сначала создай профиль CS2A.";
             return;
         }
-        if (_authBrowserReady && _authBrowserProfileId == accountId) return;
+        if (_authBrowserReady && _authBrowserProfileId == accountId)
+        {
+            ShowAuthBrowserWindow();
+            return;
+        }
         if (_authBrowser is not null) ResetAuthBrowserForAccount();
 
         try
@@ -1379,10 +1398,8 @@ public partial class MainWindow : Window
             {
                 DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
             };
-            var browserHost = AccountsPage.Visibility == Visibility.Visible ? ProfileAuthBrowserHost : AccountAuthBrowserHost;
-            browserHost.Children.Clear();
             _authBrowser = browser;
-            browserHost.Children.Add(browser);
+            CreateAuthBrowserWindow(browser);
 
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "WebView2", "Auth", accountId);
@@ -1413,6 +1430,19 @@ public partial class MainWindow : Window
                 throw new FileNotFoundException("Не найден модуль авторизации браузера.", injectionPath);
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(await File.ReadAllTextAsync(injectionPath));
 
+            browser.CoreWebView2.NavigationStarting += (_, args) =>
+                _logger.Write("proxy", $"Браузер → {args.Uri}", "info");
+            browser.CoreWebView2.NavigationCompleted += (_, args) =>
+            {
+                if (args.IsSuccess)
+                    _logger.Write("proxy", $"HTTPS-страница загружена: {browser.Source}", "ok");
+                else
+                    _logger.Write("proxy", $"Ошибка загрузки {browser.Source}: {args.WebErrorStatus}. Проверь HTTPS CONNECT и TLS-сертификат прокси.", "bad");
+            };
+            browser.CoreWebView2.ProcessFailed += (_, args) =>
+                _logger.Write("proxy", $"Процесс WebView2 завершился с ошибкой: {args.ProcessFailedKind}.", "bad");
+
+            ShowAuthBrowserWindow();
             var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? handler = null;
             handler = (_, args) =>
@@ -1421,20 +1451,63 @@ public partial class MainWindow : Window
                 navigation.TrySetResult(args.IsSuccess);
             };
             browser.CoreWebView2.NavigationCompleted += handler;
+            _logger.Write("proxy", $"Проверяю HTTPS cs2a.run через {ProxyEndpoint.Parse(proxyUrl)?.Address ?? "прямое соединение"}.", "info");
             browser.Source = new Uri("https://cs2a.run");
-            if (!await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45)))
-                throw new InvalidOperationException("Сайт не завершил загрузку в браузере авторизации.");
+            var loaded = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
+            if (!loaded)
+            {
+                var error = "WebView2 не смог загрузить cs2a.run. Подробности TLS/навигации записаны в журнал.";
+                _logger.Write("proxy", error, "bad");
+                throw new InvalidOperationException(error);
+            }
 
             if (!ReferenceEquals(_authBrowser, browser) || BrowserProfileId != accountId) return;
             _authBrowserReady = true;
             _browserReady = true;
-            ProfileProxyStatusText.Text = "Браузер готов. Выполни регистрацию/вход, затем нажми «Запомнить регистрацию».";
+            ProfileProxyStatusText.Text = "Браузер открыт в отдельном окне. Выполни вход, затем нажми «Запомнить регистрацию».";
         }
         catch (Exception ex)
         {
             ProfileProxyStatusText.Text = $"Браузер авторизации недоступен: {ex.Message}";
-            _logger.Write("account", $"Браузер авторизации: {ex.Message}", "bad");
+            _logger.Write("proxy", $"Ошибка браузера/HTTPS: {ex.Message}", "bad");
         }
+    }
+
+    private void CreateAuthBrowserWindow(WebView2CompositionControl browser)
+    {
+        var host = new Grid { Background = new SolidColorBrush(Color.FromRgb(11, 17, 25)) };
+        var window = new Window
+        {
+            Title = "CS2A Helper · Браузер авторизации",
+            Width = 1180,
+            Height = 820,
+            MinWidth = 760,
+            MinHeight = 560,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = new SolidColorBrush(Color.FromRgb(8, 13, 22)),
+            Content = host
+        };
+        window.Closing += (_, args) =>
+        {
+            if (_allowAuthBrowserWindowClose) return;
+            args.Cancel = true;
+            window.Hide();
+            _logger.Write("proxy", "Окно браузера скрыто; сессия профиля продолжает храниться.", "info");
+        };
+        _authBrowserWindow = window;
+        _authBrowserWindowHost = host;
+        host.Children.Add(browser);
+        _logger.Write("proxy", "Создано отдельное окно браузера авторизации.", "ok");
+    }
+
+    private void ShowAuthBrowserWindow()
+    {
+        if (_authBrowserWindow is null) return;
+        if (!_authBrowserWindow.IsVisible) _authBrowserWindow.Show();
+        if (_authBrowserWindow.WindowState == WindowState.Minimized)
+            _authBrowserWindow.WindowState = WindowState.Normal;
+        _authBrowserWindow.Activate();
     }
 
     private static Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions CreateWebView2EnvironmentOptions(string? proxyUrl)
@@ -1812,6 +1885,12 @@ public partial class MainWindow : Window
         }
         AddLogRow(LogEntries, entry, false);
         AddLogRow(DashboardActivity, entry, true);
+        if (entry.Module.Equals("proxy", StringComparison.OrdinalIgnoreCase) ||
+            entry.Module.Equals("account", StringComparison.OrdinalIgnoreCase))
+        {
+            var profileLog = AccountsPage.Visibility == Visibility.Visible ? ProfileProxyBrowserLog : AccountProxyBrowserLog;
+            AddLogRow(profileLog, entry, false);
+        }
         var section = SectionForModule(entry.Module);
         if (section is not null && _sectionLogPanels.TryGetValue(section, out var panel)) AddLogRow(panel, entry, true);
     }
