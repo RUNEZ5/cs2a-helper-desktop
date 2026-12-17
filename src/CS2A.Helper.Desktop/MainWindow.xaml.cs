@@ -1271,6 +1271,7 @@ public partial class MainWindow : Window
         {
             await _telegram.SubmitCodeAsync(TelegramCodeBox.Text.Trim());
             TelegramCodeBox.Clear();
+            TelegramCodePanel.Visibility = Visibility.Collapsed;
             TelegramStatusText.Text = "Код отправлен в Telegram.";
         }
         catch (Exception ex) { TelegramStatusText.Text = ex.Message; }
@@ -1282,6 +1283,7 @@ public partial class MainWindow : Window
         {
             await _telegram.SubmitPasswordAsync(TelegramPasswordBox.Password);
             TelegramPasswordBox.Clear();
+            TelegramPasswordPanel.Visibility = Visibility.Collapsed;
             TelegramStatusText.Text = "Пароль 2FA отправлен.";
         }
         catch (Exception ex) { TelegramStatusText.Text = ex.Message; }
@@ -1334,6 +1336,10 @@ public partial class MainWindow : Window
             return;
         }
         TelegramStatusText.Text = message;
+        var needsCode = message.Contains("Введите код", StringComparison.OrdinalIgnoreCase);
+        var needsPassword = message.Contains("пароль двухэтапной", StringComparison.OrdinalIgnoreCase);
+        TelegramCodePanel.Visibility = needsCode ? Visibility.Visible : Visibility.Collapsed;
+        TelegramPasswordPanel.Visibility = needsPassword ? Visibility.Visible : Visibility.Collapsed;
         TopStatusText.Text = message.Contains("авторизован", StringComparison.OrdinalIgnoreCase)
             ? "Telegram подключён"
             : TopStatusText.Text;

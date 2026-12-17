@@ -242,50 +242,47 @@ public sealed class AutomationCoordinator : IDisposable
                         }
                         else
                         {
-                            long enabledAtMs;
                             string? terminalRound;
-                            string? pendingRound;
                             lock (_settings)
                             {
-                                enabledAtMs = _settings.RaffleEnabledAtUtc.TryGetValue(key, out var savedAt)
-                                    ? savedAt : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                                // Keep legacy enable-time settings intact for existing installations.
                                 if (!_settings.RaffleEnabledAtUtc.ContainsKey(key))
-                                {
-                                    _settings.RaffleEnabledAtUtc[key] = enabledAtMs;
-                                    _settings.Save();
-                                }
+                                    _settings.RaffleEnabledAtUtc[key] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
                                 _settings.RaffleTerminalRounds.TryGetValue(key, out terminalRound);
-                                _settings.RafflePendingRounds.TryGetValue(key, out pendingRound);
+                                var attemptPrefix = key + ":";
+                                foreach (var staleAttempt in _settings.RaffleAttemptCounts.Keys
+                                    .Where(savedKey => savedKey.StartsWith(attemptPrefix, StringComparison.Ordinal) &&
+                                                       savedKey != RaffleAttemptKey(profileId, lottery.Id, round.Id))
+                                    .ToArray())
+                                    _settings.RaffleAttemptCounts.Remove(staleAttempt);
+                                _settings.Save();
                             }
-                            var dueAt = DateTimeOffset.FromUnixTimeMilliseconds(enabledAtMs)
-                                .AddMinutes(lottery.CycleMinutes).Add(RolloverWait);
 
-                            var retryPending = false;
-                            if (pendingRound == round.Id)
+                            // Match the Android/browser flow: attempt immediately for the observed round.
+                            // The old CycleMinutes timestamp remains stored for backward compatibility,
+                            // but it no longer blocks joining a live round.
+                            if (terminalRound != round.Id)
                             {
-                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, requestProfileId, token);
-                            }
-                            else if (DateTimeOffset.UtcNow >= dueAt && round.StartAt >= dueAt && terminalRound != round.Id)
-                            {
-                                lock (_settings)
+                                var retryPending = await TryJoinRoundAsync(
+                                    lottery, jwt, round, key, requestProfileId, profileId, token);
+                                if (retryPending)
                                 {
-                                    _settings.RafflePendingRounds[key] = round.Id;
-                                    _settings.Save();
+                                    nextDelay = PollRetry;
                                 }
-                                retryPending = await TryJoinRoundAsync(lottery, jwt, round, key, profileId, token);
-                            }
-
-                            if (retryPending)
-                            {
-                                nextDelay = PollRetry;
+                                else
+                                {
+                                    var now = DateTimeOffset.UtcNow;
+                                    var rolloverAt = round.FinishAt.Add(RolloverWait);
+                                    nextDelay = now < rolloverAt ? rolloverAt - now : PollRetry;
+                                }
                             }
                             else
                             {
+                                // Participation is terminal for this round, but keep monitoring until it ends.
                                 var now = DateTimeOffset.UtcNow;
                                 var rolloverAt = round.FinishAt.Add(RolloverWait);
                                 nextDelay = now < rolloverAt ? rolloverAt - now : PollRetry;
-                                if (now < dueAt && round.StartAt >= dueAt && dueAt < rolloverAt)
-                                    nextDelay = dueAt - now;
                             }
                         }
                     }
@@ -320,15 +317,45 @@ public sealed class AutomationCoordinator : IDisposable
         }
     }
 
-    private async Task<bool> TryJoinRoundAsync(Lottery lottery, string jwt, LotteryRound round, string key, string? profileId, CancellationToken token)
+    private async Task<bool> TryJoinRoundAsync(
+        Lottery lottery, string jwt, LotteryRound round, string key,
+        string? requestProfileId, string profileId, CancellationToken token)
     {
         await _raffleQueue.WaitAsync(token);
         try
         {
             token.ThrowIfCancellationRequested();
-            _logger.Write("raffles", $"{lottery.Name}: отправка заявки для раунда {round.Id}", "info");
-            var result = await _raffles.JoinAsync(lottery, jwt, token, profileId);
-            if (result.Retryable) return true;
+            var attemptKey = RaffleAttemptKey(profileId, lottery.Id, round.Id);
+            int attempt;
+            lock (_settings)
+            {
+                _settings.RaffleAttemptCounts.TryGetValue(attemptKey, out var previousAttempts);
+                if (previousAttempts >= MaxJoinAttempts)
+                {
+                    _settings.RaffleTerminalRounds[key] = round.Id;
+                    _settings.RafflePendingRounds.Remove(key);
+                    _settings.Save();
+                    _logger.Write("raffles",
+                        $"{lottery.Name}: достигнут лимит {MaxJoinAttempts} попыток для раунда {round.Id}; повторы остановлены.",
+                        "bad");
+                    return false;
+                }
+
+                attempt = previousAttempts + 1;
+                _settings.RaffleAttemptCounts[attemptKey] = attempt;
+                _settings.RafflePendingRounds[key] = round.Id;
+                _settings.Save();
+            }
+
+            _logger.Write("raffles", $"{lottery.Name}: попытка {attempt}/{MaxJoinAttempts} · раунд {round.Id}", "info");
+            var result = await _raffles.JoinAsync(lottery, jwt, token, requestProfileId);
+            if (result.Retryable && attempt < MaxJoinAttempts)
+            {
+                _logger.Write("raffles",
+                    $"{lottery.Name}: временный сбой на попытке {attempt}/{MaxJoinAttempts}; повтор через 5 секунд.",
+                    "warning");
+                return true;
+            }
 
             lock (_settings)
             {
@@ -336,8 +363,17 @@ public sealed class AutomationCoordinator : IDisposable
                 _settings.RafflePendingRounds.Remove(key);
                 _settings.Save();
             }
-            if (!result.Success)
-                _logger.Write("raffles", $"{lottery.Name}: раунд завершён без повторов — {result.Message}", "info");
+
+            if (result.Retryable)
+            {
+                _logger.Write("raffles",
+                    $"{lottery.Name}: участие не подтверждено после {MaxJoinAttempts} попыток; повторы остановлены. Последняя ошибка: {result.Message}",
+                    "bad");
+            }
+            else if (!result.Success)
+            {
+                _logger.Write("raffles", $"{lottery.Name}: повторы остановлены — {result.Message}", "info");
+            }
             return false;
         }
         finally
@@ -345,6 +381,11 @@ public sealed class AutomationCoordinator : IDisposable
             _raffleQueue.Release();
         }
     }
+
+    private const int MaxJoinAttempts = 10;
+
+    private static string RaffleAttemptKey(string profileId, int raffleId, string roundId) =>
+        RaffleKey(profileId, raffleId) + ":" + roundId;
 
     private static string RaffleKey(string profileId, int raffleId) => profileId + ":" + raffleId;
 

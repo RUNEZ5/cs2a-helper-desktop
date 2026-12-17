@@ -106,15 +106,14 @@ public sealed class TelegramMonitorService : IDisposable
     public async Task ScanHistoryAsync(CancellationToken token = default)
     {
         if (!IsReady || _chatId == 0) { Publish("Сначала подключите Telegram и дождитесь поиска канала."); return; }
-        Publish($"Проверяю историю канала за {_scanDays} дн.…");
-        var cutoff = DateTimeOffset.UtcNow.AddDays(-_scanDays).ToUnixTimeSeconds();
+        const long cutoff = 1_772_064_000L; // 26 February 2026, 00:00 UTC.
+        Publish("Проверяю историю канала с 26.02.2026…");
         var fromId = 0L;
         var scanned = 0;
-        var pages = 0;
 
         try
         {
-            while (!token.IsCancellationRequested && pages++ < 100)
+            while (!token.IsCancellationRequested)
             {
                 var response = await SendAsync("getChatHistory", new
                 {
@@ -144,7 +143,7 @@ public sealed class TelegramMonitorService : IDisposable
                         await ProcessMessageAsync(message, true, token);
                 }
 
-                Publish($"История: просмотрено {scanned:N0} сообщений · страница {pages}/100");
+                Publish($"История: просмотрено {scanned:N0} сообщений");
                 if (oldestId == long.MaxValue || oldestDate < cutoff || oldestId == fromId) break;
                 fromId = oldestId;
             }

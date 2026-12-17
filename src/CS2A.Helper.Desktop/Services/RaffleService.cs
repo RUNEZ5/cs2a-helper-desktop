@@ -25,8 +25,7 @@ public sealed class RaffleService
         public DateTimeOffset LastFetchUtc = DateTimeOffset.MinValue;
     }
 
-    // Round IDs and server timestamps are account-specific. Never let one profile's
-    // state response satisfy another profile's timer or auto-join worker.
+    // Round IDs and server timestamps are account-specific.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProfileRoundState> _profileRounds =
         new(StringComparer.Ordinal);
 
@@ -102,38 +101,94 @@ public sealed class RaffleService
             out var parsed) ? parsed : null;
     }
 
-    public async Task<(bool Success, string Message, bool Retryable)> JoinAsync(Lottery lottery, string jwt, CancellationToken token = default, string? profileId = null)
+    public async Task<(bool Success, string Message, bool Retryable)> JoinAsync(
+        Lottery lottery, string jwt, CancellationToken token = default, string? profileId = null)
     {
         var status = HttpStatusCode.OK;
         try
         {
             var response = await _api.PostAsync("/lottery/join", jwt, new { lotteryId = lottery.Id }, "cs2a.run", token, profileId);
             status = response.Status;
-            var body = response.Body;
-            using var doc = JsonDocument.Parse(body);
+
+            if (status == HttpStatusCode.RequestTimeout ||
+                status == HttpStatusCode.TooManyRequests || (int)status >= 500)
+            {
+                var message = $"Временная ошибка сервера: HTTP {(int)status}.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", "warning");
+                return (false, message, true);
+            }
+
+            if (status == HttpStatusCode.Unauthorized)
+            {
+                var message = "Авторизация истекла. Переподключите аккаунт.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", "bad");
+                return (false, message, false);
+            }
+
+            if (status == HttpStatusCode.Forbidden)
+            {
+                var conditionError = false;
+                try
+                {
+                    using var forbiddenDoc = JsonDocument.Parse(response.Body);
+                    var forbiddenRoot = forbiddenDoc.RootElement;
+                    var forbiddenData = forbiddenRoot.ValueKind == JsonValueKind.Object &&
+                        forbiddenRoot.TryGetProperty("data", out var forbiddenInner) &&
+                        forbiddenInner.ValueKind == JsonValueKind.Object ? forbiddenInner : forbiddenRoot;
+                    conditionError = ReadString(forbiddenData, "error") == "CONDITION_ERROR" ||
+                        ReadString(forbiddenRoot, "error") == "CONDITION_ERROR";
+                }
+                catch (JsonException) { }
+
+                var message = conditionError
+                    ? "Условия розыгрыша ещё не выполнены (HTTP 403)."
+                    : "Сервер отклонил участие (HTTP 403): доступ запрещён.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", conditionError ? "info" : "bad");
+                return (false, message, false);
+            }
+
+            if ((int)status is < 200 or > 299)
+            {
+                var message = $"Сервер отклонил участие: HTTP {(int)status}.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", "bad");
+                return (false, message, false);
+            }
+
+            if (string.IsNullOrWhiteSpace(response.Body))
+            {
+                var message = "Сервер вернул пустой ответ; участие не подтверждено.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", "bad");
+                return (false, message, false);
+            }
+
+            using var doc = JsonDocument.Parse(response.Body);
             var root = doc.RootElement;
-            var data = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var inner) && inner.ValueKind == JsonValueKind.Object
+            var data = root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("data", out var inner) && inner.ValueKind == JsonValueKind.Object
                 ? inner : root;
 
-            var error = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("error", out var errorValue)
-                ? errorValue.ToString() : "";
-            bool rejected = data.ValueKind == JsonValueKind.Object &&
-                data.TryGetProperty("success", out var successValue) && successValue.ValueKind == JsonValueKind.False;
+            var error = ReadString(data, "error");
+            if (string.IsNullOrWhiteSpace(error)) error = ReadString(root, "error");
 
-            var conditionError = error == "CONDITION_ERROR";
-            var message = conditionError
-                ? "Условия розыгрыша ещё не выполнены."
-                : rejected || !string.IsNullOrWhiteSpace(error)
-                    ? $"Ошибка: {(string.IsNullOrWhiteSpace(error) ? $"HTTP {(int)status}" : error)}"
-                    : (int)status is >= 200 and <= 399
-                        ? "Заявка на участие отправлена."
-                        : $"Ошибка HTTP {(int)status}.";
+            if (error == "CONDITION_ERROR")
+            {
+                const string message = "Условия розыгрыша ещё не выполнены.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", "info");
+                return (false, message, false);
+            }
 
-            var ok = (int)status is >= 200 and <= 399 && error != "CONDITION_ERROR" && status != HttpStatusCode.Forbidden && !rejected && string.IsNullOrWhiteSpace(error);
-            var retryable = status == HttpStatusCode.RequestTimeout ||
-                status == HttpStatusCode.TooManyRequests || (int)status >= 500;
-            _logger.Write("raffles", $"{lottery.Name}: {message}", ok ? "ok" : (message.Contains("Условия", StringComparison.Ordinal) ? "info" : "bad"));
-            return (ok, message, retryable);
+            var rejected = IsExplicitFalse(data, "success") || IsExplicitFalse(root, "success");
+            if (rejected || !string.IsNullOrWhiteSpace(error))
+            {
+                var message = $"Сервер отклонил участие: {(string.IsNullOrWhiteSpace(error) ? "success=false" : error)}.";
+                _logger.Write("raffles", $"{lottery.Name}: {message}", "bad");
+                return (false, message, false);
+            }
+
+            // Only a valid 2xx JSON response without an explicit server rejection is accepted.
+            const string successMessage = "Участие подтверждено ответом сервера.";
+            _logger.Write("raffles", $"{lottery.Name}: {successMessage}", "ok");
+            return (true, successMessage, false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -141,27 +196,34 @@ public sealed class RaffleService
         }
         catch (TaskCanceledException)
         {
-            var message = "Истекло время ожидания ответа сервера.";
+            const string message = "Истекло время ожидания ответа сервера.";
             _logger.Write("raffles", $"{lottery.Name}: {message}", "warning");
             return (false, message, true);
         }
         catch (HttpRequestException ex)
         {
-            _logger.Write("raffles", $"{lottery.Name}: {ex.Message}", "warning");
+            _logger.Write("raffles", $"{lottery.Name}: временная сетевая ошибка — {ex.Message}", "warning");
             return (false, ex.Message, true);
         }
         catch (JsonException)
         {
-            var message = "Сервер вернул ответ, который не удалось разобрать.";
-            var retryable = status == HttpStatusCode.RequestTimeout ||
-                status == HttpStatusCode.TooManyRequests || (int)status >= 500;
-            _logger.Write("raffles", $"{lottery.Name}: {message}", retryable ? "warning" : "bad");
-            return (false, message, retryable);
+            const string message = "Сервер вернул некорректный JSON; участие не подтверждено.";
+            _logger.Write("raffles", $"{lottery.Name}: {message}", "bad");
+            return (false, message, false);
         }
         catch (Exception ex)
         {
-            _logger.Write("raffles", $"{lottery.Name}: {ex.Message}", "bad");
+            _logger.Write("raffles", $"{lottery.Name}: ошибка участия — {ex.Message}", "bad");
             return (false, ex.Message, false);
         }
     }
+
+    private static string ReadString(JsonElement element, string property) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
+            ? value.ToString() : "";
+
+    private static bool IsExplicitFalse(JsonElement element, string property) =>
+        element.ValueKind == JsonValueKind.Object &&
+        element.TryGetProperty(property, out var value) &&
+        value.ValueKind == JsonValueKind.False;
 }
