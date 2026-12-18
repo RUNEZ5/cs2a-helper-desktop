@@ -45,12 +45,14 @@ jobs:
         run: dotnet publish src/CS2A.Helper.Desktop/CS2A.Helper.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish -p:Version=0.4.${{ github.run_number }} -p:PublishSingleFile=false
       - name: Publish branded updater
         run: dotnet publish src/CS2A.Updater/CS2A.Updater.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/Updater -p:PublishSingleFile=false
-      - name: Prepare installer files
+      - name: Prepare installer and update files
         shell: pwsh
         run: |
+          # Ship the official Microsoft WebView2 Evergreen bootstrapper in BOTH
+          # the first-install package and the in-app update archive.
+          Copy-Item WebView2Bootstrapper.exe publish/
           New-Item -ItemType Directory -Force -Path installer-input | Out-Null
           Copy-Item publish/* installer-input/ -Recurse -Force
-          Copy-Item WebView2Bootstrapper.exe installer-input/
       - name: Package in-app update archive
         shell: pwsh
         run: |

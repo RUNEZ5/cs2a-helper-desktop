@@ -73,6 +73,26 @@ public sealed class UpdateWindow : Window
                 _detail.Text = $"{done} / {files.Length}";
             }
             Directory.Delete(stage, true);
+
+            // The updater archive carries Microsoft's official Evergreen bootstrapper.
+            // Running it on every update is safe/idempotent: it installs the runtime if
+            // missing and repairs/updates it when required.
+            var webViewBootstrapper = Path.Combine(installDir, "WebView2Bootstrapper.exe");
+            if (File.Exists(webViewBootstrapper))
+            {
+                _status.Text = "Проверяем браузерный компонент WebView2…";
+                _detail.Text = "Если WebView2 Runtime отсутствует, сейчас установим его.";
+                using var runtimeInstaller = Process.Start(new ProcessStartInfo
+                {
+                    FileName = webViewBootstrapper,
+                    Arguments = "/silent /install",
+                    UseShellExecute = true
+                }) ?? throw new InvalidOperationException("Не удалось запустить установщик WebView2 Runtime.");
+                await runtimeInstaller.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(4));
+                if (runtimeInstaller.ExitCode != 0 && runtimeInstaller.ExitCode != 3010)
+                    throw new InvalidOperationException($"Установка WebView2 Runtime завершилась с кодом {runtimeInstaller.ExitCode}.");
+            }
+
             try { File.Delete(archive); } catch { }
             _status.Text = "Обновление установлено";
             _detail.Text = "Запускаем новую версию CS2A Helper…";
