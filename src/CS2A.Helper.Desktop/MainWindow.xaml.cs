@@ -841,7 +841,6 @@ public partial class MainWindow : Window
         _api.InvalidateProfile(profile.Id);
         RefreshAccountsList(profile.Id);
         var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
-        if (isActiveProfile) ResetBrowserForAccount();
         var endpoint = ProxyEndpoint.Parse(value);
         const string browserProxyNote = "";
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
@@ -850,7 +849,7 @@ public partial class MainWindow : Window
         _logger.Write("account", string.IsNullOrWhiteSpace(value)
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
-        if (isActiveProfile || _pendingProfileId == profile.Id) ResetAuthBrowserForAccount();
+        DisposeBrowserSession(profile.Id);
     }
 
     private static Uri? ParseReferralUri(string value)
@@ -938,7 +937,7 @@ public partial class MainWindow : Window
 
         ProfileProxyStatusText.Text = candidates.Count > 1
             ? $"Проверяю список: {candidates.Count} прокси…"
-            : "Проверяю HTTPS cs2a.run через прокси…";
+            : "Проверяю внешний HTTPS-маршрут через прокси…";
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
@@ -998,6 +997,30 @@ public partial class MainWindow : Window
         _authBrowserWindow = null;
         _authBrowserWindowHost = null;
         _authBrowserProfileId = null;
+    }
+
+    private void DisposeBrowserSession(string profileId)
+    {
+        if (_authBrowserProfileId == profileId)
+        {
+            ResetAuthBrowserForAccount();
+            return;
+        }
+        if (!_browserSessions.Remove(profileId, out var session)) return;
+
+        _allowAuthBrowserWindowClose = true;
+        try { session.Window.Close(); } catch { }
+        finally { _allowAuthBrowserWindowClose = false; }
+        try
+        {
+            session.Browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+            if (session.Browser.Parent is System.Windows.Controls.Panel parent)
+                parent.Children.Remove(session.Browser);
+            session.Browser.Dispose();
+        }
+        catch (Exception ex) { _logger.Write("account", $"Не удалось закрыть Chromium профиля: {ex.Message}", "warning"); }
+        try { session.RequestContext.Dispose(); } catch { }
+        _ = session.ProxyBridge.DisposeAsync();
     }
 
     private void ResetAuthBrowserForAccount()
