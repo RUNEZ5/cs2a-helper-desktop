@@ -10,27 +10,48 @@ public sealed record ProxyEndpoint(
     string Scheme, string Host, int Port, string? Username, string? Password)
 {
     public bool IsSocks => Scheme is "socks4" or "socks4a" or "socks5";
-    public bool HasCredentials => !string.IsNullOrEmpty(Username);
-    public string Address => $"{Scheme}://{Host}:{Port}";
+    public bool HasCredentials => Username is not null || Password is not null;
+    public string Address => $"{Scheme}://{FormatHost(Host)}:{Port}";
 
     public static ProxyEndpoint? Parse(string? input)
     {
         if (string.IsNullOrWhiteSpace(input)) return null;
         var value = input.Trim();
 
-        // Common provider format: host:port:user:password.
         if (!value.Contains("://", StringComparison.Ordinal))
         {
             var fields = value.Split(':');
-            if (!value.Contains('@') && fields.Length == 4 &&
-                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
-                value = $"http://{Uri.EscapeDataString(fields[2])}:{Uri.EscapeDataString(fields[3])}@{fields[0]}:{fields[1]}";
+            if (!value.Contains('@') && fields.Length >= 4 &&
+                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) &&
+                port is >= 1 and <= 65535)
+            {
+                // host:port:username:password (password may itself contain colons).
+                var username = fields[2];
+                var password = string.Join(':', fields.Skip(3));
+                value = $"http://{Uri.EscapeDataString(username)}:{Uri.EscapeDataString(password)}@{FormatHost(fields[0])}:{port}";
+            }
+            else if (!value.Contains('@') && fields.Length == 3 &&
+                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+                port is >= 1 and <= 65535)
+            {
+                // host:port:username
+                value = $"http://{Uri.EscapeDataString(fields[2])}:@{FormatHost(fields[0])}:{port}";
+            }
+            else if (!value.Contains('@') && fields.Length == 4 &&
+                int.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+                port is >= 1 and <= 65535)
+            {
+                // username:password:host:port
+                value = $"http://{Uri.EscapeDataString(fields[0])}:{Uri.EscapeDataString(fields[1])}@{FormatHost(fields[2])}:{port}";
+            }
             else
+            {
                 value = "http://" + value;
+            }
         }
 
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
-            throw new UriFormatException("Неверный формат прокси. Пример: 212.47.232.28:80 или socks5://host:1080.");
+            throw new UriFormatException("Неверный формат прокси. Примеры: host:port, host:port:login:password или socks5://login:password@host:port.");
 
         var scheme = uri.Scheme.ToLowerInvariant();
         if (scheme == "socks5h") scheme = "socks5";
@@ -52,13 +73,25 @@ public sealed record ProxyEndpoint(
         if (scheme == "socks4" && !string.IsNullOrEmpty(password))
             throw new UriFormatException("SOCKS4 не поддерживает пароль. Используй SOCKS4a или SOCKS5.");
 
+        if (scheme == "socks5" && (Encoding.UTF8.GetByteCount(username ?? "") > 255 ||
+                                   Encoding.UTF8.GetByteCount(password ?? "") > 255))
+            throw new UriFormatException("Логин или пароль SOCKS5 превышает ограничение в 255 байт.");
+
         return new ProxyEndpoint(scheme, uri.Host, uri.Port, username, password);
     }
 
-    public string ToWebView2ProxyArgument()
+    private static string FormatHost(string host) =>
+        host.Contains(':', StringComparison.Ordinal) && !host.StartsWith("[", StringComparison.Ordinal)
+            ? $"[{host}]"
+            : host;
+
+    public static async Task<long> MeasureTcpPingAsync(ProxyEndpoint proxy, CancellationToken token)
     {
-        var scheme = Scheme == "socks4a" ? "socks4" : Scheme;
-        return $"{scheme}://{Host}:{Port}";
+        using var client = new TcpClient();
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await client.ConnectAsync(proxy.Host, proxy.Port, token);
+        stopwatch.Stop();
+        return stopwatch.ElapsedMilliseconds;
     }
 
     public static async Task<Stream> ConnectSocksAsync(
@@ -97,7 +130,7 @@ public sealed record ProxyEndpoint(
         if (method[1] == 2)
         {
             if (!hasAuth) throw new IOException("SOCKS5: сервер требует логин и пароль.");
-            var user = Encoding.UTF8.GetBytes(proxy.Username!);
+            var user = Encoding.UTF8.GetBytes(proxy.Username ?? "");
             var pass = Encoding.UTF8.GetBytes(proxy.Password ?? "");
             if (user.Length > 255 || pass.Length > 255) throw new IOException("Слишком длинные данные авторизации SOCKS5.");
             var auth = new byte[3 + user.Length + pass.Length];
