@@ -123,38 +123,20 @@ public sealed class Cs2aApiClient : IDisposable
             var endpoint = ProxyEndpoint.Parse(proxyUrl)
                 ?? throw new UriFormatException("Не удалось распознать адрес прокси.");
 
-            // This is a TCP connect time, not ICMP. ICMP is commonly blocked by proxy providers.
+            // Measure the upstream endpoint, then verify the same loopback bridge used by Chromium.
             tcpPing = await ProxyEndpoint.MeasureTcpPingAsync(endpoint, token);
-
-            if (!endpoint.IsSocks)
+            await using var bridge = await LocalProxyBridge.StartAsync(endpoint);
+            using var handler = new HttpClientHandler
             {
-                var connectProbe = await ProbeHttpConnectAsync(endpoint, "cs2a.run", 443, token);
-                var status = ParseStatusCode(connectProbe);
-                if (status is < 200 or >= 300)
-                {
-                    stopwatch.Stop();
-                    var diagnosis = status == 407
-                        ? "Прокси отклонил логин/пароль (407)."
-                        : status == 502
-                            ? "Прокси доступен по TCP, но отказал в HTTPS CONNECT (502)."
-                            : $"Прокси доступен по TCP, но HTTPS CONNECT завершился ответом {status}.";
-                    return (false, $"{diagnosis} TCP ping: {tcpPing} мс. Ответ: {connectProbe}", stopwatch.ElapsedMilliseconds);
-                }
-            }
-
-            // Do not depend on ipify: some proxy providers block unrelated IP-check services.
-            // Any HTTP response from CS2A means the proxy tunnel and TLS path are established.
-            using var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(15));
-            var requestTimer = Stopwatch.StartNew();
+                UseProxy = true,
+                Proxy = new WebProxy(bridge.Address)
+            };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
             using var response = await client.GetAsync("https://cs2a.run/", token);
-            requestTimer.Stop();
             stopwatch.Stop();
 
-            if ((int)response.StatusCode == 407)
-                return (false, $"Прокси отклонил авторизацию (HTTP 407). TCP ping: {tcpPing} мс.", stopwatch.ElapsedMilliseconds);
-
             return (true,
-                $"Прокси отвечает · TCP ping {tcpPing} мс · HTTPS до cs2a.run {requestTimer.ElapsedMilliseconds} мс · HTTP {(int)response.StatusCode}.",
+                $"Прокси работает через браузерный маршрут · TCP ping {tcpPing} мс · HTTPS cs2a.run · HTTP {(int)response.StatusCode}.",
                 stopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or UriFormatException or
@@ -163,17 +145,12 @@ public sealed class Cs2aApiClient : IDisposable
             stopwatch.Stop();
             var detail = ex is HttpRequestException http && http.InnerException is not null
                 ? $"{http.Message} Причина: {http.InnerException.Message}"
-                : ex.Message;
+                : ex is OperationCanceledException
+                    ? "истекло время ожидания ответа от прокси."
+                    : ex.Message;
             var ping = tcpPing >= 0 ? $"TCP ping: {tcpPing} мс. " : "";
-            return (false, $"{ping}Проверка прокси не пройдена: {detail}", stopwatch.ElapsedMilliseconds);
+            return (false, $"{ping}Проверка браузерного маршрута не пройдена: {detail}", stopwatch.ElapsedMilliseconds);
         }
-    }
-
-    private static int ParseStatusCode(string response)
-    {
-        var line = response.Split(';', 2)[0];
-        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 2 && int.TryParse(parts[1], out var code) ? code : 0;
     }
 
     public void InvalidateProfile(string profileId)
@@ -187,45 +164,30 @@ public sealed class Cs2aApiClient : IDisposable
     private HttpClient GetClientForActiveProfile(string? profileIdOverride = null)
     {
         var profileId = profileIdOverride ?? _profileIdProvider() ?? "default";
-        var proxyUrl = profileId == "default" ? "" : AccountStore.GetProxy(profileId) ?? "";
         lock (_sync)
         {
-            if (_clients.TryGetValue(profileId, out var existing) && existing.ProxyUrl == proxyUrl)
+            if (_clients.TryGetValue(profileId, out var existing) && existing.ProxyUrl.Length == 0)
                 return existing.Client;
             if (existing is not null) existing.Client.Dispose();
-            var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(45));
+
+            // Profile proxies are intentionally isolated to that profile's Chromium browser.
+            // CS2A Helper API requests continue through the user's normal network connection.
+            var client = CreateClient(TimeSpan.FromSeconds(45));
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            _clients[profileId] = new ClientEntry(proxyUrl, client);
+            _clients[profileId] = new ClientEntry("", client);
             return client;
         }
     }
 
-    private static HttpClient CreateClient(string proxyUrl, TimeSpan timeout)
+    private static HttpClient CreateClient(TimeSpan timeout)
     {
-        var endpoint = ProxyEndpoint.Parse(proxyUrl);
         var handler = new SocketsHttpHandler
         {
             UseCookies = false,
-            UseProxy = endpoint is not null && !endpoint.IsSocks,
-            PreAuthenticate = true,
+            UseProxy = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
             ConnectTimeout = timeout
         };
-
-        if (endpoint is { IsSocks: true } socks)
-        {
-            // SOCKS4/4a/5 are handled at the socket layer so TLS remains end-to-end.
-            handler.ConnectCallback = async (context, token) =>
-                await ProxyEndpoint.ConnectSocksAsync(socks, context.DnsEndPoint, token);
-        }
-        else if (endpoint is not null)
-        {
-            var proxy = new WebProxy(new Uri(endpoint.Address));
-            if (endpoint.HasCredentials)
-                proxy.Credentials = new NetworkCredential(endpoint.Username ?? "", endpoint.Password ?? "");
-            handler.Proxy = proxy;
-        }
-
         return new HttpClient(handler, disposeHandler: true) { Timeout = timeout };
     }
 
