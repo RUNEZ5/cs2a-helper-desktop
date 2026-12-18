@@ -1783,7 +1783,7 @@ public partial class MainWindow : Window
         var jwt = CredentialStore.Load();
         if (string.IsNullOrWhiteSpace(jwt))
         {
-            SpamStateText.Text = "Сначала войди на cs2a.run во встроенном браузере.";
+            SpamStateText.Text = "Сначала войди на cs2a.run в окне Chromium.";
             return;
         }
         var template = LocalSecretStore.Load(ChatTemplateSecretKey);
@@ -2084,6 +2084,7 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         StopSpamLoop("Приложение закрывается");
+        ResetAuthBrowserForAccount();
         _clockTimer.Stop();
         _raffleStateTimer.Stop();
         _automation.Dispose();
