@@ -12,6 +12,8 @@ public sealed record AccountProfile(string Id, string Username, DateTimeOffset A
     [JsonIgnore] public string ProxyUrl { get; init; } = "";
     [JsonIgnore] public bool ProxyDecryptionFailed { get; init; }
     public string ProxyProtected { get; init; } = "";
+    // Optional referral URL belongs to this profile and is persisted in accounts.json.
+    public string ReferralUrl { get; init; } = "";
     public bool IsPending { get; init; }
 }
 
@@ -69,6 +71,19 @@ public static class AccountStore
                 ? ""
                 : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
             state.Accounts[index] = state.Accounts[index] with { ProxyUrl = value, ProxyProtected = protectedValue, ProxyDecryptionFailed = false };
+            SaveState(state);
+            return true;
+        }
+    }
+
+    public static bool SetReferralUrl(string accountId, string? referralUrl)
+    {
+        lock (Sync)
+        {
+            var state = ReadState();
+            var index = state.Accounts.FindIndex(x => x.Id == accountId);
+            if (index < 0) return false;
+            state.Accounts[index] = state.Accounts[index] with { ReferralUrl = (referralUrl ?? "").Trim() };
             SaveState(state);
             return true;
         }
