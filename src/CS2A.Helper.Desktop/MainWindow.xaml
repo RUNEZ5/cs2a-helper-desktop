@@ -405,7 +405,7 @@
           <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,10" Padding="18">
            <StackPanel>
             <TextBlock Text="ПРОКСИ ВЫБРАННОГО ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
-            <TextBlock Text="Поддерживаются HTTP, HTTPS, SOCKS4/4a и SOCKS5 с авторизацией. Вставь один прокси или список строк — приложение проверит их и выберет самый быстрый рабочий по TCP ping." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
+            <TextBlock Text="Поддерживаются HTTP/HTTPS с логином и паролем, SOCKS5 с логином и паролем, SOCKS4/4a с user ID. Вставь один прокси или список строк — приложение проверит их и выберет самый быстрый рабочий по TCP ping." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
             <TextBox x:Name="ProfileProxyBox" Height="82" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="Один прокси или список строк: host:port:login:password | http://login:password@host:port | https://host:port | socks5://login:password@host:1080 | socks4a://host:1080"/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,5">
              <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
