@@ -1481,6 +1481,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(profile);
             _authBrowserProfileId = accountId;
             var proxyUrl = AccountStore.GetProxy(accountId);
+            await EnsureWebView2RuntimeAsync();
             var options = CreateWebView2EnvironmentOptions(proxyUrl);
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, options);
             await browser.EnsureCoreWebView2Async(environment);
@@ -1583,6 +1584,45 @@ public partial class MainWindow : Window
         if (_authBrowserWindow.WindowState == WindowState.Minimized)
             _authBrowserWindow.WindowState = WindowState.Normal;
         _authBrowserWindow.Activate();
+    }
+
+    private async Task EnsureWebView2RuntimeAsync()
+    {
+        try
+        {
+            var installedVersion = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
+            _logger.Write("proxy", $"WebView2 Runtime найден: {installedVersion}.", "ok");
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.Write("proxy", $"WebView2 Runtime не найден: {ex.Message}. Запускаю установку.", "warning");
+        }
+
+        var bootstrapper = Path.Combine(AppContext.BaseDirectory, "WebView2Bootstrapper.exe");
+        if (!File.Exists(bootstrapper))
+        {
+            bootstrapper = Path.Combine(Path.GetTempPath(), "CS2A-WebView2Bootstrapper.exe");
+            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            using var response = await client.GetAsync("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+            response.EnsureSuccessStatusCode();
+            await using var output = File.Create(bootstrapper);
+            await response.Content.CopyToAsync(output);
+        }
+
+        _logger.Write("proxy", "Устанавливаю Microsoft Edge WebView2 Runtime (официальный установщик Microsoft)…", "info");
+        using var process = Process.Start(new ProcessStartInfo
+        {
+            FileName = bootstrapper,
+            Arguments = "/silent /install",
+            UseShellExecute = true
+        }) ?? throw new InvalidOperationException("Не удалось запустить установщик WebView2 Runtime.");
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(4));
+        if (process.ExitCode != 0 && process.ExitCode != 3010)
+            throw new InvalidOperationException($"Установщик WebView2 Runtime завершился с кодом {process.ExitCode}.");
+
+        var version = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
+        _logger.Write("proxy", $"WebView2 Runtime установлен: {version}.", "ok");
     }
 
     private static Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions CreateWebView2EnvironmentOptions(string? proxyUrl)
