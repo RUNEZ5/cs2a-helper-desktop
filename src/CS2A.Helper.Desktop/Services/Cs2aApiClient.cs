@@ -62,12 +62,20 @@ public sealed class Cs2aApiClient : IDisposable
             }
 
             var publicIp = (await connectivity.Content.ReadAsStringAsync(token)).Trim();
-            using var cs2a = await client.GetAsync("https://cs2a.run/", token);
-            stopwatch.Stop();
-            if (cs2a.IsSuccessStatusCode)
-                return (true, $"Прокси работает · внешний IP {publicIp} · cs2a.run доступен (HTTP {(int)cs2a.StatusCode}).", stopwatch.ElapsedMilliseconds);
+            try
+            {
+                using var cs2a = await client.GetAsync("https://cs2a.run/", token);
+                stopwatch.Stop();
+                if (cs2a.IsSuccessStatusCode)
+                    return (true, $"Прокси работает · внешний IP {publicIp} · cs2a.run доступен (HTTP {(int)cs2a.StatusCode}).", stopwatch.ElapsedMilliseconds);
 
-            return (false, $"Прокси работает (внешний IP {publicIp}), но cs2a.run вернул HTTP {(int)cs2a.StatusCode}. Это ограничение/ошибка маршрута до сайта у прокси-провайдера, а не истечение срока прокси.", stopwatch.ElapsedMilliseconds);
+                return (false, $"Прокси работает (внешний IP {publicIp}), но cs2a.run вернул HTTP {(int)cs2a.StatusCode}. Это ограничение/ошибка маршрута до сайта у прокси-провайдера, а не истечение срока прокси.", stopwatch.ElapsedMilliseconds);
+            }
+            catch (HttpRequestException ex)
+            {
+                stopwatch.Stop();
+                return (false, $"Прокси работает (внешний IP {publicIp}), но HTTPS-туннель к cs2a.run отклонён: {ex.Message}. Вероятно, прокси-провайдер блокирует этот домен или не может построить маршрут до него.", stopwatch.ElapsedMilliseconds);
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or ArgumentException)
         {
