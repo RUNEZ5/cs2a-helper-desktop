@@ -25,9 +25,6 @@ jobs:
           dotnet-version: 8.0.x
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
-      - name: Download WebView2 Evergreen Bootstrapper
-        shell: pwsh
-        run: Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "WebView2Bootstrapper.exe"
       - name: Setup Python for artwork and icon
         uses: actions/setup-python@v5
         with:
@@ -48,9 +45,6 @@ jobs:
       - name: Prepare installer and update files
         shell: pwsh
         run: |
-          # Ship the official Microsoft WebView2 Evergreen bootstrapper in BOTH
-          # the first-install package and the in-app update archive.
-          Copy-Item WebView2Bootstrapper.exe publish/
           New-Item -ItemType Directory -Force -Path installer-input | Out-Null
           Copy-Item publish/* installer-input/ -Recurse -Force
       - name: Package in-app update archive

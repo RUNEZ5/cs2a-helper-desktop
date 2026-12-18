@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Security;
+using System.Security.Authentication;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -116,58 +117,63 @@ public sealed class Cs2aApiClient : IDisposable
         string profileId, string proxyUrl, CancellationToken token = default)
     {
         var stopwatch = Stopwatch.StartNew();
+        long tcpPing = -1;
         try
         {
             var endpoint = ProxyEndpoint.Parse(proxyUrl)
                 ?? throw new UriFormatException("Не удалось распознать адрес прокси.");
-            var connectProbe = await ProbeHttpConnectAsync(endpoint, "cs2a.run", 443, token);
-            if (connectProbe is not null && !connectProbe.Contains(" 200 ", StringComparison.Ordinal))
+
+            // This is a TCP connect time, not ICMP. ICMP is commonly blocked by proxy providers.
+            tcpPing = await ProxyEndpoint.MeasureTcpPingAsync(endpoint, token);
+
+            if (!endpoint.IsSocks)
             {
-                stopwatch.Stop();
-                var diagnosis = connectProbe.Contains(" 407 ", StringComparison.Ordinal)
-                    ? "Прокси отклонил логин/пароль (407)."
-                    : connectProbe.Contains(" 502 ", StringComparison.Ordinal)
-                        ? "Прокси не смог создать HTTPS-туннель до cs2a.run (502). Это ответ прокси/upstream, а не ошибка сертификата браузера."
-                        : "Прокси не подтвердил создание HTTPS-туннеля.";
-                return (false, $"{diagnosis} Ответ: {connectProbe}", stopwatch.ElapsedMilliseconds);
+                var connectProbe = await ProbeHttpConnectAsync(endpoint, "cs2a.run", 443, token);
+                var status = ParseStatusCode(connectProbe);
+                if (status is < 200 or >= 300)
+                {
+                    stopwatch.Stop();
+                    var diagnosis = status == 407
+                        ? "Прокси отклонил логин/пароль (407)."
+                        : status == 502
+                            ? "Прокси доступен по TCP, но отказал в HTTPS CONNECT (502)."
+                            : $"Прокси доступен по TCP, но HTTPS CONNECT завершился ответом {status}.";
+                    return (false, $"{diagnosis} TCP ping: {tcpPing} мс. Ответ: {connectProbe}", stopwatch.ElapsedMilliseconds);
+                }
             }
 
+            // Do not depend on ipify: some proxy providers block unrelated IP-check services.
+            // Any HTTP response from CS2A means the proxy tunnel and TLS path are established.
             using var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(15));
+            var requestTimer = Stopwatch.StartNew();
+            using var response = await client.GetAsync("https://cs2a.run/", token);
+            requestTimer.Stop();
+            stopwatch.Stop();
 
-            // First test the proxy itself against a neutral HTTPS endpoint. Then test
-            // CS2A separately, so a provider-side 502 for one destination is not
-            // misreported as an expired/dead proxy.
-            using var connectivity = await client.GetAsync("https://api.ipify.org?format=json", token);
-            if (!connectivity.IsSuccessStatusCode)
-            {
-                stopwatch.Stop();
-                return (false, $"Прокси подключился, но проверочный HTTPS-сервис вернул HTTP {(int)connectivity.StatusCode}.", stopwatch.ElapsedMilliseconds);
-            }
+            if ((int)response.StatusCode == 407)
+                return (false, $"Прокси отклонил авторизацию (HTTP 407). TCP ping: {tcpPing} мс.", stopwatch.ElapsedMilliseconds);
 
-            var publicIp = (await connectivity.Content.ReadAsStringAsync(token)).Trim();
-            try
-            {
-                using var cs2a = await client.GetAsync("https://cs2a.run/", token);
-                stopwatch.Stop();
-                if (cs2a.IsSuccessStatusCode)
-                    return (true, $"Прокси работает · внешний IP {publicIp} · cs2a.run доступен (HTTP {(int)cs2a.StatusCode}).", stopwatch.ElapsedMilliseconds);
-
-                return (false, $"Прокси работает (внешний IP {publicIp}), но cs2a.run вернул HTTP {(int)cs2a.StatusCode}. Это ограничение/ошибка маршрута до сайта у прокси-провайдера, а не истечение срока прокси.", stopwatch.ElapsedMilliseconds);
-            }
-            catch (HttpRequestException ex)
-            {
-                stopwatch.Stop();
-                return (false, $"Прокси работает (внешний IP {publicIp}), но HTTPS-туннель к cs2a.run отклонён: {ex.Message}. Вероятно, прокси-провайдер блокирует этот домен или не может построить маршрут до него.", stopwatch.ElapsedMilliseconds);
-            }
+            return (true,
+                $"Прокси отвечает · TCP ping {tcpPing} мс · HTTPS до cs2a.run {requestTimer.ElapsedMilliseconds} мс · HTTP {(int)response.StatusCode}.",
+                stopwatch.ElapsedMilliseconds);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or ArgumentException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or UriFormatException or
+                                   ArgumentException or IOException or SocketException or AuthenticationException)
         {
             stopwatch.Stop();
             var detail = ex is HttpRequestException http && http.InnerException is not null
                 ? $"{http.Message} Причина: {http.InnerException.Message}"
                 : ex.Message;
-            return (false, $"Не удалось проверить HTTPS cs2a.run: {detail}", stopwatch.ElapsedMilliseconds);
+            var ping = tcpPing >= 0 ? $"TCP ping: {tcpPing} мс. " : "";
+            return (false, $"{ping}Проверка прокси не пройдена: {detail}", stopwatch.ElapsedMilliseconds);
         }
+    }
+
+    private static int ParseStatusCode(string response)
+    {
+        var line = response.Split(';', 2)[0];
+        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 && int.TryParse(parts[1], out var code) ? code : 0;
     }
 
     public void InvalidateProfile(string profileId)
@@ -216,7 +222,7 @@ public sealed class Cs2aApiClient : IDisposable
         {
             var proxy = new WebProxy(new Uri(endpoint.Address));
             if (endpoint.HasCredentials)
-                proxy.Credentials = new NetworkCredential(endpoint.Username, endpoint.Password ?? "");
+                proxy.Credentials = new NetworkCredential(endpoint.Username ?? "", endpoint.Password ?? "");
             handler.Proxy = proxy;
         }
 

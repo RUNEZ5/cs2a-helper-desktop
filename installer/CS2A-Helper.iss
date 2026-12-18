@@ -32,5 +32,4 @@ Source: "..\installer-input\*"; DestDir: "{app}"; Flags: ignoreversion recursesu
 Name: "{group}\CS2A Helper"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\CS2A Helper"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 [Run]
-Filename: "{app}\WebView2Bootstrapper.exe"; Parameters: "/silent /install"; StatusMsg: "Установка Microsoft Edge WebView2 Runtime..."; Flags: waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить CS2A Helper"; Flags: postinstall nowait skipifsilent
