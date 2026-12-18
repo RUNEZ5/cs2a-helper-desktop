@@ -1,6 +1,8 @@
 using CefSharp;
 using System.IO;
 
+using CefSharp;
+
 namespace CS2A.Helper.Desktop;
 
 public partial class App : System.Windows.Application
