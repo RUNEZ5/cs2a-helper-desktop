@@ -17,6 +17,7 @@ public partial class App : System.Windows.Application
         var settings = new CefSettings
         {
             RootCachePath = chromiumRoot,
+            PersistSessionCookies = true,
             LogFile = Path.Combine(chromiumRoot, "cef.log"),
             LogSeverity = LogSeverity.Warning
         };
