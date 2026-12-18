@@ -411,7 +411,7 @@
              <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
              <Button Content="ПРОВЕРИТЬ СОЕДИНЕНИЕ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
             </StackPanel>
-            <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен — используется прямое соединение." FontSize="11" Foreground="#94A1AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен. Для браузера профиля прокси обязателен." FontSize="11" Foreground="#94A1AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
             <Border Height="1" Background="#293545" Margin="0,16,0,14"/>
             <TextBlock Text="РЕФЕРАЛЬНАЯ ССЫЛКА ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
             <TextBlock Text="Необязательно. Укажи свою ссылку приглашения CS2A — поле изначально пустое." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,8" TextWrapping="Wrap"/>
