@@ -24,7 +24,8 @@ using CS2A.Helper.Desktop.Models;
 using CS2A.Helper.Desktop.Services;
 using CS2A.Helper.Desktop.Licensing;
 using Microsoft.Win32;
-using Microsoft.Web.WebView2.Wpf;
+using CefSharp;
+using CefSharp.Wpf;
 
 namespace CS2A.Helper.Desktop;
 
@@ -54,7 +55,9 @@ public partial class MainWindow : Window
     private bool _browserReady;
     private TaskCompletionSource<bool>? _browserNavigation;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
-    private WebView2CompositionControl? _authBrowser;
+    private ChromiumWebBrowser? _authBrowser;
+    private RequestContext? _authBrowserRequestContext;
+    private LocalProxyBridge? _authBrowserProxyBridge;
     private Window? _authBrowserWindow;
     private Grid? _authBrowserWindowHost;
     private bool _allowAuthBrowserWindowClose;
@@ -65,7 +68,7 @@ public partial class MainWindow : Window
     private string? _pendingRegistrationUsername;
     private string? _replacedProfileId;
     private string? BrowserProfileId => _pendingProfileId ?? CredentialStore.GetActiveAccount()?.Id;
-    private WebView2CompositionControl SiteBrowser => _authBrowser ?? throw new InvalidOperationException("Браузер профиля ещё не открыт.");
+    private ChromiumWebBrowser SiteBrowser => _authBrowser ?? throw new InvalidOperationException("Браузер профиля ещё не открыт.");
     private string ChatTemplateSecretKey => "chat-template:" + (BrowserProfileId ?? "default");
 
     private readonly LicenseResult? _license;
@@ -775,9 +778,7 @@ public partial class MainWindow : Window
         var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
         if (isActiveProfile) ResetBrowserForAccount();
         var endpoint = ProxyEndpoint.Parse(value);
-        var browserProxyNote = endpoint is { IsSocks: true, HasCredentials: true }
-            ? " Важно: SOCKS-авторизация с логином/паролем работает для API; WebView2 не передаёт эти SOCKS-учётные данные."
-            : "";
+        const string browserProxyNote = "";
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
             ? $"Прокси удалён для {profile.DisplayName}. Профиль использует прямое соединение."
             : $"Прокси сохранён для {profile.DisplayName}. API и браузер применят его при следующем запуске сессии.{browserProxyNote}";
@@ -918,11 +919,12 @@ public partial class MainWindow : Window
         _authBrowserReady = false;
         _browserReady = false;
         _authBrowserProfileId = null;
+
         if (_authBrowserWindow is not null)
         {
             _allowAuthBrowserWindowClose = true;
             try { _authBrowserWindow.Close(); }
-            catch (Exception ex) { _logger.Write("proxy", $"Не удалось закрыть окно браузера: {ex.Message}", "warning"); }
+            catch (Exception ex) { _logger.Write("proxy", $"Не удалось закрыть окно Chromium: {ex.Message}", "warning"); }
             finally
             {
                 _allowAuthBrowserWindowClose = false;
@@ -930,22 +932,27 @@ public partial class MainWindow : Window
                 _authBrowserWindowHost = null;
             }
         }
-        if (_authBrowser is null) return;
-        try
+
+        var browser = _authBrowser;
+        _authBrowser = null;
+        if (browser is not null)
         {
-            if (_authBrowser.CoreWebView2 is not null)
+            try
             {
-                _authBrowser.CoreWebView2.WebMessageReceived -= AuthBrowser_WebMessageReceived;
-                _authBrowser.CoreWebView2.WebMessageReceived -= Browser_WebMessageReceived;
+                browser.JavascriptMessageReceived -= AuthBrowser_WebMessageReceived;
+                browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+                if (browser.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(browser);
+                browser.Dispose();
             }
-            if (_authBrowser.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(_authBrowser);
-            _authBrowser.Dispose();
+            catch (Exception ex) { _logger.Write("account", $"Не удалось закрыть Chromium: {ex.Message}", "warning"); }
         }
-        catch (Exception ex)
-        {
-            _logger.Write("account", $"Не удалось закрыть браузер авторизации: {ex.Message}", "warning");
-        }
-        finally { _authBrowser = null; }
+
+        try { _authBrowserRequestContext?.Dispose(); } catch { }
+        _authBrowserRequestContext = null;
+
+        var bridge = _authBrowserProxyBridge;
+        _authBrowserProxyBridge = null;
+        if (bridge is not null) _ = bridge.DisposeAsync();
     }
 
     private void AccountAdd_Click(object sender, RoutedEventArgs e)
@@ -1460,7 +1467,7 @@ public partial class MainWindow : Window
             ProfileProxyStatusText.Text = "Сначала создай профиль CS2A.";
             return;
         }
-        if (_authBrowserReady && _authBrowserProfileId == accountId)
+        if (_authBrowserReady && _authBrowserProfileId == accountId && _authBrowser is not null)
         {
             ShowAuthBrowserWindow();
             return;
@@ -1469,92 +1476,103 @@ public partial class MainWindow : Window
 
         try
         {
-            var browser = new WebView2CompositionControl
+            var proxyUrl = AccountStore.GetProxy(accountId);
+            var endpoint = ProxyEndpoint.Parse(proxyUrl)
+                ?? throw new InvalidOperationException("Для профиля сначала укажи прокси.");
+
+            ProfileProxyStatusText.Text = "Подготавливаю Chromium и проверяю прокси-маршрут…";
+            _authBrowserProxyBridge = await LocalProxyBridge.StartAsync(endpoint,
+                message => Dispatcher.BeginInvoke(() => _logger.Write("proxy", message, "warning")));
+
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CS2A Helper", "Chromium");
+            var profile = Path.Combine(root, "Profiles", accountId);
+            Directory.CreateDirectory(profile);
+            _authBrowserRequestContext = new RequestContext(new RequestContextSettings { CachePath = profile });
+
+            var proxyPreferences = new Dictionary<string, object>
             {
-                DefaultBackgroundColor = System.Drawing.Color.FromArgb(11, 17, 25)
+                ["mode"] = "fixed_servers",
+                ["server"] = _authBrowserProxyBridge.Address,
+                ["bypass_list"] = "localhost;127.0.0.1"
             };
+            if (!_authBrowserRequestContext.SetPreference("proxy", proxyPreferences, out var preferenceError))
+                throw new InvalidOperationException($"Chromium не принял настройки прокси: {preferenceError}");
+
+            var browser = new ChromiumWebBrowser("about:blank", _authBrowserRequestContext);
             _authBrowser = browser;
+            _authBrowserProfileId = accountId;
             CreateAuthBrowserWindow(browser);
 
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CS2A Helper", "WebView2", "Auth", accountId);
-            Directory.CreateDirectory(profile);
-            _authBrowserProfileId = accountId;
-            var proxyUrl = AccountStore.GetProxy(accountId);
-            await EnsureWebView2RuntimeAsync();
-            var options = CreateWebView2EnvironmentOptions(proxyUrl);
-            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, profile, options);
-            await browser.EnsureCoreWebView2Async(environment);
-            browser.CoreWebView2.WebMessageReceived += AuthBrowser_WebMessageReceived;
-            browser.CoreWebView2.WebMessageReceived += Browser_WebMessageReceived;
-            ConfigureProxyAuthentication(browser.CoreWebView2, proxyUrl);
-            browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-            browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
-
-            const string bridge = """
+            const string bridgeScript = """
                 (() => {
-                  if (window.AndroidBridge) return;
+                  const post = value => {
+                    try { window.cs2aPostMessage(String(value)); } catch (_) {}
+                  };
+                  window.chrome = window.chrome || {};
+                  window.chrome.webview = { postMessage: post };
                   window.AndroidBridge = {
-                    emit: (type, json) => window.chrome.webview.postMessage(JSON.stringify({kind:'emit', type:String(type), json:String(json || '{}')})),
-                    resolve: (reqId, json) => window.chrome.webview.postMessage(JSON.stringify({kind:'resolve', reqId:Number(reqId), json:String(json || '{}')}))
+                    emit: (type, json) => post(JSON.stringify({kind:'emit', type:String(type), json:String(json || '{}')})),
+                    resolve: (reqId, json) => post(JSON.stringify({kind:'resolve', reqId:Number(reqId), json:String(json || '{}')}))
                   };
                 })();
                 """;
-            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+
             var injectionPath = Path.Combine(AppContext.BaseDirectory, "Assets", "cs2a_inject.js");
             if (!File.Exists(injectionPath))
                 throw new FileNotFoundException("Не найден модуль авторизации браузера.", injectionPath);
-            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(await File.ReadAllTextAsync(injectionPath));
+            var injectionScript = await File.ReadAllTextAsync(injectionPath);
 
-            browser.CoreWebView2.NavigationStarting += (_, args) =>
-                _logger.Write("proxy", $"Браузер → {args.Uri}", "info");
-            browser.CoreWebView2.NavigationCompleted += (_, args) =>
+            browser.JavascriptMessageReceived += AuthBrowser_WebMessageReceived;
+            browser.JavascriptMessageReceived += Browser_WebMessageReceived;
+            browser.FrameLoadStart += (_, args) =>
             {
-                if (args.IsSuccess)
-                    _logger.Write("proxy", $"HTTPS-страница загружена: {browser.Source}", "ok");
-                else
-                    _logger.Write("proxy", $"Ошибка загрузки {browser.Source}: {args.WebErrorStatus}. Проверь HTTPS CONNECT и TLS-сертификат прокси.", "bad");
+                if (!args.Frame.IsMain) return;
+                _logger.Write("proxy", $"Chromium → {args.Url}", "info");
+                args.Frame.ExecuteJavaScriptAsync(bridgeScript);
+                args.Frame.ExecuteJavaScriptAsync(injectionScript);
             };
-            browser.CoreWebView2.ProcessFailed += (_, args) =>
-                _logger.Write("proxy", $"Процесс WebView2 завершился с ошибкой: {args.ProcessFailedKind}.", "bad");
+            var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            browser.FrameLoadEnd += (_, args) =>
+            {
+                if (!args.Frame.IsMain) return;
+                _logger.Write("proxy", $"Chromium загрузил страницу · HTTP {args.HttpStatusCode} · {args.Frame.Url}", "ok");
+                navigation.TrySetResult(true);
+            };
+            browser.LoadError += (_, args) =>
+            {
+                if (!args.Frame.IsMain) return;
+                _logger.Write("proxy", $"Ошибка Chromium при загрузке {args.FailedUrl}: {args.ErrorText}", "bad");
+                navigation.TrySetResult(false);
+            };
+            browser.RenderProcessTerminated += (_, args) =>
+                _logger.Write("proxy", $"Процесс Chromium завершился: {args.Status}.", "bad");
 
             ShowAuthBrowserWindow();
-            var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? handler = null;
-            handler = (_, args) =>
-            {
-                browser.CoreWebView2.NavigationCompleted -= handler;
-                navigation.TrySetResult(args.IsSuccess);
-            };
-            browser.CoreWebView2.NavigationCompleted += handler;
-            _logger.Write("proxy", $"Проверяю HTTPS cs2a.run через {ProxyEndpoint.Parse(proxyUrl)?.Address ?? "прямое соединение"}.", "info");
-            browser.Source = new Uri("https://cs2a.run");
+            _logger.Write("proxy", $"Открываю cs2a.run через локальный прокси-мост ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}).", "info");
+            browser.Load("https://cs2a.run");
             var loaded = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
             if (!loaded)
-            {
-                var error = "WebView2 не смог загрузить cs2a.run. Подробности TLS/навигации записаны в журнал.";
-                _logger.Write("proxy", error, "bad");
-                throw new InvalidOperationException(error);
-            }
+                throw new InvalidOperationException("Chromium не смог загрузить cs2a.run. Подробности есть в журнале прокси.");
 
             if (!ReferenceEquals(_authBrowser, browser) || BrowserProfileId != accountId) return;
             _authBrowserReady = true;
             _browserReady = true;
-            ProfileProxyStatusText.Text = "Браузер открыт в отдельном окне. Выполни вход, затем нажми «Запомнить регистрацию».";
+            ProfileProxyStatusText.Text = "Chromium открыт через прокси. Выполни вход, затем нажми «Запомнить регистрацию».";
         }
         catch (Exception ex)
         {
-            ProfileProxyStatusText.Text = $"Браузер авторизации недоступен: {ex.Message}";
-            _logger.Write("proxy", $"Ошибка браузера/HTTPS: {ex.Message}", "bad");
+            ProfileProxyStatusText.Text = $"Браузер Chromium недоступен: {ex.Message}";
+            _logger.Write("proxy", $"Ошибка Chromium/прокси: {ex.Message}", "bad");
         }
     }
 
-    private void CreateAuthBrowserWindow(WebView2CompositionControl browser)
+    private void CreateAuthBrowserWindow(ChromiumWebBrowser browser)
     {
         var host = new Grid { Background = new SolidColorBrush(Color.FromRgb(11, 17, 25)) };
         var window = new Window
         {
-            Title = "CS2A Helper · Браузер авторизации",
+            Title = "CS2A Helper · Chromium",
             Width = 1180,
             Height = 820,
             MinWidth = 760,
@@ -1569,12 +1587,12 @@ public partial class MainWindow : Window
             if (_allowAuthBrowserWindowClose) return;
             args.Cancel = true;
             window.Hide();
-            _logger.Write("proxy", "Окно браузера скрыто; сессия профиля продолжает храниться.", "info");
+            _logger.Write("proxy", "Окно Chromium скрыто; сессия профиля продолжает храниться.", "info");
         };
         _authBrowserWindow = window;
         _authBrowserWindowHost = host;
         host.Children.Add(browser);
-        _logger.Write("proxy", "Создано отдельное окно браузера авторизации.", "ok");
+        _logger.Write("proxy", "Создано отдельное окно Chromium для профиля.", "ok");
     }
 
     private void ShowAuthBrowserWindow()
@@ -1586,86 +1604,22 @@ public partial class MainWindow : Window
         _authBrowserWindow.Activate();
     }
 
-    private async Task EnsureWebView2RuntimeAsync()
+    private static async Task<string> ExecuteChromiumScriptAsync(ChromiumWebBrowser browser, string script)
     {
-        try
-        {
-            var installedVersion = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
-            _logger.Write("proxy", $"WebView2 Runtime найден: {installedVersion}.", "ok");
-            return;
-        }
-        catch (Exception ex)
-        {
-            _logger.Write("proxy", $"WebView2 Runtime не найден: {ex.Message}. Запускаю установку.", "warning");
-        }
-
-        var bootstrapper = Path.Combine(AppContext.BaseDirectory, "WebView2Bootstrapper.exe");
-        if (!File.Exists(bootstrapper))
-        {
-            bootstrapper = Path.Combine(Path.GetTempPath(), "CS2A-WebView2Bootstrapper.exe");
-            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-            using var response = await client.GetAsync("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
-            response.EnsureSuccessStatusCode();
-            await using var output = File.Create(bootstrapper);
-            await response.Content.CopyToAsync(output);
-        }
-
-        _logger.Write("proxy", "Устанавливаю Microsoft Edge WebView2 Runtime (официальный установщик Microsoft)…", "info");
-        using var process = Process.Start(new ProcessStartInfo
-        {
-            FileName = bootstrapper,
-            Arguments = "/silent /install",
-            UseShellExecute = true
-        }) ?? throw new InvalidOperationException("Не удалось запустить установщик WebView2 Runtime.");
-        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(4));
-        if (process.ExitCode != 0 && process.ExitCode != 3010)
-            throw new InvalidOperationException($"Установщик WebView2 Runtime завершился с кодом {process.ExitCode}.");
-
-        var version = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
-        _logger.Write("proxy", $"WebView2 Runtime установлен: {version}.", "ok");
+        var response = await browser.EvaluateScriptAsync(script);
+        if (!response.Success)
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(response.Message)
+                ? "Chromium не смог выполнить JavaScript."
+                : response.Message);
+        return JsonSerializer.Serialize(response.Result);
     }
 
-    private static Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions CreateWebView2EnvironmentOptions(string? proxyUrl)
-    {
-        var endpoint = ProxyEndpoint.Parse(proxyUrl);
-        if (endpoint is null) return new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions();
-        return new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(
-            $"--proxy-server={endpoint.ToWebView2ProxyArgument()}");
-    }
-
-    private void ConfigureProxyAuthentication(
-        Microsoft.Web.WebView2.Core.CoreWebView2 core, string? proxyUrl)
-    {
-        var endpoint = ProxyEndpoint.Parse(proxyUrl);
-        if (endpoint is null || endpoint.IsSocks || !endpoint.HasCredentials) return;
-        core.BasicAuthenticationRequested += (_, args) =>
-        {
-            if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var challenged))
-            {
-                _logger.Write("proxy", "WebView2 запросил авторизацию, но адрес прокси не удалось распознать.", "warning");
-                return;
-            }
-
-            // WebView2 documents that args.Uri is the proxy URI for proxy-auth challenges.
-            if (!string.Equals(challenged.Host, endpoint.Host, StringComparison.OrdinalIgnoreCase) ||
-                challenged.Port != endpoint.Port)
-            {
-                _logger.Write("proxy", $"WebView2 запросил Basic-авторизацию для другого узла ({challenged.Host}:{challenged.Port}); данные профиля не переданы.", "warning");
-                return;
-            }
-
-            args.Response.UserName = endpoint.Username ?? "";
-            args.Response.Password = endpoint.Password ?? "";
-            _logger.Write("proxy", $"WebView2 получил запрос авторизации прокси {challenged.Host}:{challenged.Port}; учётные данные профиля переданы.", "ok");
-        };
-    }
-
-    private async void AuthBrowser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
+    private async void AuthBrowser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
     {
         try
         {
             if (_authBrowserProfileId is null || _authBrowserProfileId != BrowserProfileId) return;
-            using var doc = JsonDocument.Parse(e.TryGetWebMessageAsString());
+            using var doc = JsonDocument.Parse(e.Message?.ToString() ?? "");
             var root = doc.RootElement;
             if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != "emit" ||
                 !root.TryGetProperty("type", out var type) || type.GetString() != "jwt" ||
@@ -1705,13 +1659,13 @@ public partial class MainWindow : Window
 
     private Task EnsureBrowserAsync()
     {
-        _browserReady = _authBrowserReady && _authBrowser?.CoreWebView2 is not null;
+        _browserReady = _authBrowserReady && _authBrowser?.IsBrowserInitialized == true;
         if (!_browserReady)
             SpamStateText.Text = "Сначала открой браузер в разделе «Профили» (или «Аккаунт») — чат использует эту сессию и не запускает браузер сам.";
         return Task.CompletedTask;
     }
 
-    private async void Browser_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
+    private async void Browser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
     {
         try
         {
@@ -1783,10 +1737,10 @@ public partial class MainWindow : Window
 
     private async Task SaveLearnedTemplateAsync()
     {
-        if (SiteBrowser.CoreWebView2 is null) return;
+        if (_authBrowser?.IsBrowserInitialized != true) return;
         try
         {
-            var encoded = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aExportTpl()");
+            var encoded = await ExecuteChromiumScriptAsync(SiteBrowser, "window.__cs2aExportTpl()");
             var template = JsonSerializer.Deserialize<string>(encoded) ?? "";
             if (string.IsNullOrWhiteSpace(template)) return;
             LocalSecretStore.Save(ChatTemplateSecretKey, template);
@@ -1937,7 +1891,7 @@ public partial class MainWindow : Window
         cts?.Cancel();
         cts?.Dispose();
         if (_authBrowser?.CoreWebView2 is not null)
-            _ = _authBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
+            _ = ExecuteChromiumScriptAsync(_authBrowser, "window.__cs2aConfig(false, '');");
         SpamStateText.Text = reason;
         if (cts is not null) _logger.Write("spam", reason, "info");
         UpdateAutomationVisuals(_automation.Snapshot);
