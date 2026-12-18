@@ -151,7 +151,7 @@ public sealed class Cs2aApiClient : IDisposable
                 {
                     using var client = new HttpClient(handler, disposeHandler: false)
                     {
-                        Timeout = TimeSpan.FromSeconds(8)
+                        Timeout = TimeSpan.FromSeconds(6)
                     };
                     using var response = await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, token);
                     var body = await response.Content.ReadAsStringAsync(token);
