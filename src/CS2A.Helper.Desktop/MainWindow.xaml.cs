@@ -600,7 +600,9 @@ public partial class MainWindow : Window
             await limit.WaitAsync(token);
             try
             {
-                var result = await _api.TestProxyAsync(profileId, candidate, token);
+                using var candidateTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                candidateTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+                var result = await _api.TestProxyAsync(profileId, candidate, candidateTimeout.Token);
                 return (Proxy: candidate, Success: result.Success, Message: result.Message, ElapsedMs: result.ElapsedMs);
             }
             finally { limit.Release(); }
