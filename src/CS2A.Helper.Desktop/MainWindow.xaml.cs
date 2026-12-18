@@ -738,6 +738,10 @@ public partial class MainWindow : Window
         var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
         ProfileProxyBox.Text = profile?.ProxyUrl ?? "";
         AccountProxyBox.Text = profile?.ProxyUrl ?? "";
+        ProfileReferralBox.Text = profile?.ReferralUrl ?? "";
+        ProfileReferralStatusText.Text = string.IsNullOrWhiteSpace(profile?.ReferralUrl)
+            ? "Реферальная ссылка не задана."
+            : $"Реферальная ссылка сохранена для {profile.DisplayName}.";
         ProfileProxyStatusText.Text = profile?.ProxyDecryptionFailed == true
             ? "Не удалось расшифровать сохранённый прокси. Запросы через профиль заблокированы до повторного ввода прокси."
             : string.IsNullOrWhiteSpace(profile?.ProxyUrl)
@@ -781,6 +785,73 @@ public partial class MainWindow : Window
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
         if (isActiveProfile || _pendingProfileId == profile.Id) ResetAuthBrowserForAccount();
+    }
+
+    private static Uri? ParseReferralUri(string value)
+    {
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.Host.Equals("cs2a.run", StringComparison.OrdinalIgnoreCase) ||
+            !uri.IsDefaultPort ||
+            !uri.AbsolutePath.StartsWith("/ref/", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Length <= "/ref/".Length ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+            return null;
+        return uri;
+    }
+
+    private void ProfileReferralSave_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = AccountsList.SelectedItem as AccountProfile ?? CredentialStore.GetActiveAccount();
+        if (profile is null)
+        {
+            ProfileReferralStatusText.Text = "Сначала создай или выбери профиль.";
+            return;
+        }
+
+        var value = ProfileReferralBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(value) && ParseReferralUri(value) is null)
+        {
+            ProfileReferralStatusText.Text = "Нужна HTTPS-ссылка формата https://cs2a.run/ref/ваш-код.";
+            return;
+        }
+
+        if (!AccountStore.SetReferralUrl(profile.Id, value))
+        {
+            ProfileReferralStatusText.Text = "Не удалось сохранить ссылку: профиль не найден.";
+            return;
+        }
+
+        ProfileReferralBox.Text = value;
+        ProfileReferralStatusText.Text = string.IsNullOrWhiteSpace(value)
+            ? "Реферальная ссылка удалена из профиля."
+            : $"Реферальная ссылка сохранена для {profile.DisplayName}.";
+        _logger.Write("account", string.IsNullOrWhiteSpace(value)
+            ? $"Реферальная ссылка очищена для {profile.DisplayName}."
+            : $"Реферальная ссылка сохранена для {profile.DisplayName}.", "ok");
+    }
+
+    private void ProfileReferralOpen_Click(object sender, RoutedEventArgs e)
+    {
+        var value = ProfileReferralBox.Text.Trim();
+        var uri = ParseReferralUri(value);
+        if (uri is null)
+        {
+            ProfileReferralStatusText.Text = "Введи корректную HTTPS-ссылку https://cs2a.run/ref/ваш-код.";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            ProfileReferralStatusText.Text = "Реферальная ссылка открыта в браузере Windows.";
+            _logger.Write("account", "Открыта реферальная ссылка профиля.", "ok");
+        }
+        catch (Exception ex)
+        {
+            ProfileReferralStatusText.Text = $"Не удалось открыть ссылку: {ex.Message}";
+            _logger.Write("account", $"Не удалось открыть реферальную ссылку: {ex.Message}", "bad");
+        }
     }
 
     private async void ProfileProxyTest_Click(object sender, RoutedEventArgs e)
