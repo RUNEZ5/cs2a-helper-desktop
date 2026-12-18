@@ -1801,10 +1801,13 @@ public partial class MainWindow : Window
             if (!browserRouteVerified)
                 throw new InvalidOperationException("Не удалось подтвердить внешний IP именно из Chromium через прокси. Смотри ошибки Chromium в журнале.");
 
+            var routedConnections = _authBrowserProxyBridge?.RoutedConnections ?? 0;
+            if (routedConnections == 0)
+                throw new InvalidOperationException("Chromium загрузил проверочную страницу, но локальный прокси-мост не получил ни одного внешнего соединения. Прокси не подтверждён.");
             var comparison = string.IsNullOrWhiteSpace(directIp)
                 ? "прямой IP для сравнения получить не удалось"
                 : $"прямой IP {directIp}";
-            _logger.Write("proxy", $"Chromium вышел через внешний IP {browserExitIp} ( {comparison} ). Открываю CS2A.", "ok");
+            _logger.Write("proxy", $"Chromium вышел через внешний IP {browserExitIp} ( {comparison} ); мост передал {routedConnections} соединений. Открываю CS2A.", "ok");
             navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             expectedNavigationHost = "cs2a.run";
             browser.Load("https://cs2a.run");
