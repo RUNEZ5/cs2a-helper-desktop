@@ -602,7 +602,7 @@ public partial class MainWindow : Window
         if (candidates.Count == 0)
             throw new UriFormatException("Не найдено ни одного прокси в поддерживаемом формате.");
 
-        using var limit = new SemaphoreSlim(3, 3);
+        using var limit = new SemaphoreSlim(6, 6);
         var results = await Task.WhenAll(candidates.Select(async candidate =>
         {
             await limit.WaitAsync(token);
@@ -653,7 +653,7 @@ public partial class MainWindow : Window
             AccountProxyStatusText.Text = candidates.Count > 1
                 ? $"Проверяю список: {candidates.Count} прокси…"
                 : "Проверяю внешний HTTPS-маршрут через прокси…";
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 30));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 180 : 30));
             var result = await TestProxyCandidatesAsync(BrowserProfileId!, rawInput, timeout.Token);
             if (result.Success)
             {
