@@ -1633,18 +1633,30 @@ public partial class MainWindow : Window
             $"--proxy-server={endpoint.ToWebView2ProxyArgument()}");
     }
 
-    private static void ConfigureProxyAuthentication(
+    private void ConfigureProxyAuthentication(
         Microsoft.Web.WebView2.Core.CoreWebView2 core, string? proxyUrl)
     {
         var endpoint = ProxyEndpoint.Parse(proxyUrl);
         if (endpoint is null || endpoint.IsSocks || !endpoint.HasCredentials) return;
         core.BasicAuthenticationRequested += (_, args) =>
         {
-            if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var challenged) ||
-                !string.Equals(challenged.Host, endpoint.Host, StringComparison.OrdinalIgnoreCase) ||
-                challenged.Port != endpoint.Port) return;
+            if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var challenged))
+            {
+                _logger.Write("proxy", "WebView2 запросил авторизацию, но адрес прокси не удалось распознать.", "warning");
+                return;
+            }
+
+            // WebView2 documents that args.Uri is the proxy URI for proxy-auth challenges.
+            if (!string.Equals(challenged.Host, endpoint.Host, StringComparison.OrdinalIgnoreCase) ||
+                challenged.Port != endpoint.Port)
+            {
+                _logger.Write("proxy", $"WebView2 запросил Basic-авторизацию для другого узла ({challenged.Host}:{challenged.Port}); данные профиля не переданы.", "warning");
+                return;
+            }
+
             args.Response.UserName = endpoint.Username ?? "";
             args.Response.Password = endpoint.Password ?? "";
+            _logger.Write("proxy", $"WebView2 получил запрос авторизации прокси {challenged.Host}:{challenged.Port}; учётные данные профиля переданы.", "ok");
         };
     }
 
