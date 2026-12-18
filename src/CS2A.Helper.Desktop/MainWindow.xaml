@@ -412,6 +412,15 @@
              <Button Content="ПРОВЕРИТЬ СОЕДИНЕНИЕ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
             </StackPanel>
             <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен — используется прямое соединение." FontSize="11" Foreground="#94A1AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
+            <Border Height="1" Background="#293545" Margin="0,16,0,14"/>
+            <TextBlock Text="РЕФЕРАЛЬНАЯ ССЫЛКА ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
+            <TextBlock Text="Необязательно. Укажи свою ссылку приглашения CS2A — поле изначально пустое." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,8" TextWrapping="Wrap"/>
+            <TextBox x:Name="ProfileReferralBox" Height="40" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="https://cs2a.run/ref/ваш-код"/>
+            <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
+             <Button Content="СОХРАНИТЬ ССЫЛКУ" Style="{StaticResource SecondaryButton}" Click="ProfileReferralSave_Click"/>
+             <Button Content="ОТКРЫТЬ РЕФЕРАЛЬНУЮ ССЫЛКУ" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="ProfileReferralOpen_Click"/>
+            </StackPanel>
+            <TextBlock x:Name="ProfileReferralStatusText" Text="Реферальная ссылка не задана." FontSize="11" Foreground="#94A1AF" Margin="0,8,0,0" TextWrapping="Wrap"/>
            </StackPanel>
           </Border>
           <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,0" Padding="18">
