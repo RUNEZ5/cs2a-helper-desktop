@@ -50,11 +50,24 @@ public sealed class Cs2aApiClient : IDisposable
         try
         {
             using var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(15));
-            using var response = await client.GetAsync("https://cs2a.run/", token);
+
+            // First test the proxy itself against a neutral HTTPS endpoint. Then test
+            // CS2A separately, so a provider-side 502 for one destination is not
+            // misreported as an expired/dead proxy.
+            using var connectivity = await client.GetAsync("https://api.ipify.org?format=json", token);
+            if (!connectivity.IsSuccessStatusCode)
+            {
+                stopwatch.Stop();
+                return (false, $"Прокси подключился, но проверочный HTTPS-сервис вернул HTTP {(int)connectivity.StatusCode}.", stopwatch.ElapsedMilliseconds);
+            }
+
+            var publicIp = (await connectivity.Content.ReadAsStringAsync(token)).Trim();
+            using var cs2a = await client.GetAsync("https://cs2a.run/", token);
             stopwatch.Stop();
-            return response.IsSuccessStatusCode
-                ? (true, $"HTTPS cs2a.run загружен через прокси · HTTP {(int)response.StatusCode}", stopwatch.ElapsedMilliseconds)
-                : (false, $"HTTPS cs2a.run доступен, но вернул HTTP {(int)response.StatusCode}", stopwatch.ElapsedMilliseconds);
+            if (cs2a.IsSuccessStatusCode)
+                return (true, $"Прокси работает · внешний IP {publicIp} · cs2a.run доступен (HTTP {(int)cs2a.StatusCode}).", stopwatch.ElapsedMilliseconds);
+
+            return (false, $"Прокси работает (внешний IP {publicIp}), но cs2a.run вернул HTTP {(int)cs2a.StatusCode}. Это ограничение/ошибка маршрута до сайта у прокси-провайдера, а не истечение срока прокси.", stopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or ArgumentException)
         {
@@ -97,6 +110,7 @@ public sealed class Cs2aApiClient : IDisposable
         {
             UseCookies = false,
             UseProxy = endpoint is not null && !endpoint.IsSocks,
+            PreAuthenticate = true,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
             ConnectTimeout = timeout
         };
