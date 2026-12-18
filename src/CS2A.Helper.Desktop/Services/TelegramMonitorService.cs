@@ -106,14 +106,15 @@ public sealed class TelegramMonitorService : IDisposable
     public async Task ScanHistoryAsync(CancellationToken token = default)
     {
         if (!IsReady || _chatId == 0) { Publish("Сначала подключите Telegram и дождитесь поиска канала."); return; }
-        const long cutoff = 1_772_064_000L; // 26 February 2026, 00:00 UTC.
-        Publish("Проверяю историю канала с 26.02.2026…");
+        Publish($"Проверяю историю канала за {_scanDays} дн.…");
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-_scanDays).ToUnixTimeSeconds();
         var fromId = 0L;
         var scanned = 0;
+        var pages = 0;
 
         try
         {
-            while (!token.IsCancellationRequested)
+            while (!token.IsCancellationRequested && pages++ < 100)
             {
                 var response = await SendAsync("getChatHistory", new
                 {
@@ -143,7 +144,7 @@ public sealed class TelegramMonitorService : IDisposable
                         await ProcessMessageAsync(message, true, token);
                 }
 
-                Publish($"История: просмотрено {scanned:N0} сообщений");
+                Publish($"История: просмотрено {scanned:N0} сообщений · страница {pages}/100");
                 if (oldestId == long.MaxValue || oldestDate < cutoff || oldestId == fromId) break;
                 fromId = oldestId;
             }
@@ -346,7 +347,6 @@ public sealed class TelegramMonitorService : IDisposable
             }
 
             var jwt = CredentialStore.Load();
-            var profileId = CredentialStore.GetActiveAccount()?.Id;
             if (string.IsNullOrWhiteSpace(jwt))
             {
                 Publish("Найден промокод, но не подключён аккаунт CS2A.");
@@ -362,7 +362,7 @@ public sealed class TelegramMonitorService : IDisposable
                 _logger.Write("promo", $"Найден код: {code} · новый пост", "ok");
             }
 
-            var result = await _promo.ActivateAsync(code, _mirror, jwt, _interval, token, profileId);
+            var result = await _promo.ActivateAsync(code, _mirror, jwt, _interval, token);
             CodeFound?.Invoke($"{result.Code}: {result.Message}");
         }
     }

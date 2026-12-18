@@ -1,7 +1,7 @@
 <Window x:Class="CS2A.Helper.Desktop.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-
+ xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
  xmlns:ui="clr-namespace:CS2A.Helper.Desktop.UI"
  xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
  Title="CS2A Helper" Icon="pack://application:,,,/Assets/cs2a.ico" Width="1460" Height="920" MinWidth="1180" MinHeight="760"
@@ -57,9 +57,8 @@
       <Border Height="1" Background="#2A3745" Margin="8,17,8,17"/>
       <TextBlock Text="УПРАВЛЕНИЕ" Style="{StaticResource Eyebrow}" Margin="12,0,0,12"/>
       <Button x:Name="NavAccount" Content="06   Аккаунт" Tag="Account" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
-      <Button x:Name="NavAccounts" Content="07   Профили" Tag="Accounts" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
-      <Button x:Name="NavSettings" Content="08   Настройки" Tag="Settings" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
-      <Button x:Name="NavLogs" Content="09   Журнал событий" Tag="Logs" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
+      <Button x:Name="NavSettings" Content="07   Настройки" Tag="Settings" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
+      <Button x:Name="NavLogs" Content="08   Журнал событий" Tag="Logs" Style="{StaticResource NavButton}" Click="Navigate_Click"/>
      </StackPanel>
      <StackPanel Grid.Row="2">
       <Border Height="1" Background="#2A3745" Margin="0,0,0,14"/>
@@ -225,16 +224,19 @@
             <Button Content="ПОДКЛЮЧИТЬ" Style="{StaticResource PrimaryButton}" Click="TelegramConnect_Click" Margin="0,0,7,0"/>
             <Button Grid.Column="1" Content="ОСТАНОВИТЬ" Style="{StaticResource DangerButton}" Click="TelegramStop_Click"/>
            </Grid>
-           <StackPanel x:Name="TelegramCodePanel" Margin="0,14,0,0" Visibility="Collapsed">
-            <TextBlock Text="КОД АВТОРИЗАЦИИ TELEGRAM" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
-            <TextBox x:Name="TelegramCodeBox" Style="{StaticResource FieldBox}"/>
-            <Button Content="ПОДТВЕРДИТЬ КОД" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitCode_Click"/>
-           </StackPanel>
-           <StackPanel x:Name="TelegramPasswordPanel" Margin="0,14,0,0" Visibility="Collapsed">
-            <TextBlock Text="ПАРОЛЬ ДВУХЭТАПНОЙ АУТЕНТИФИКАЦИИ" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
-            <PasswordBox x:Name="TelegramPasswordBox" Background="#0B1119" Foreground="#F0F4F8" BorderBrush="#344356" Padding="12,10"/>
-            <Button Content="ПОДТВЕРДИТЬ 2FA" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitPassword_Click"/>
-           </StackPanel>
+           <Grid Margin="0,14,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,5,0">
+             <TextBlock Text="КОД АВТОРИЗАЦИИ" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
+             <TextBox x:Name="TelegramCodeBox" Style="{StaticResource FieldBox}"/>
+             <Button Content="ПОДТВЕРДИТЬ КОД" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitCode_Click"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Margin="5,0,0,0">
+             <TextBlock Text="ПАРОЛЬ 2FA" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
+             <PasswordBox x:Name="TelegramPasswordBox" Background="#0B1119" Foreground="#F0F4F8" BorderBrush="#344356" Padding="12,10"/>
+             <Button Content="ПОДТВЕРДИТЬ 2FA" Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" Click="TelegramSubmitPassword_Click"/>
+            </StackPanel>
+           </Grid>
            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
             <Button Content="МОНИТОРИНГ" Style="{StaticResource SecondaryButton}" Click="TelegramMonitorStart_Click"/>
             <Button Content="ПАУЗА" Style="{StaticResource SecondaryButton}" Margin="7,0,0,0" Click="TelegramMonitorPause_Click"/>
@@ -310,7 +312,6 @@
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"/>
                <TextBlock Text="{Binding DepositCondition}" FontSize="10" Foreground="#8997A6" Margin="0,4,0,0"/>
-               <TextBlock Text="{Binding RoundTimerText}" FontSize="10" Foreground="#83A9D6" FontWeight="SemiBold" Margin="0,5,0,0"/>
               </StackPanel>
               <TextBlock Grid.Column="2" Text="{Binding Price}" Foreground="#83A9D6" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
               <Button Grid.Column="3" Content="АВТО · ВЫКЛ" Tag="{Binding Id}" Style="{StaticResource SecondaryButton}" Padding="10,7" Margin="0,0,7,0" Click="ToggleRaffleAuto_Click" Loaded="RaffleAutoButton_Loaded"/>
@@ -326,124 +327,60 @@
        </StackPanel>
 
        <StackPanel x:Name="SpamPage" Visibility="Collapsed">
-        <TextBlock Text="ЧАТ / АВТООТПРАВКА" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
-        <TextBlock Text="Настройка формата и автоматизация" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
-        <Border Style="{StaticResource PanelBorder}" MaxWidth="900" HorizontalAlignment="Left">
-         <StackPanel>
-          <TextBlock Text="БРАУЗЕР ОТКРЫВАЕТСЯ В РАЗДЕЛЕ «ПРОФИЛИ»" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Открой браузер с нужным прокси в разделе «Профили» (для одиночной подписки — «Аккаунт»), войди на сайт и отправь одно обычное сообщение вручную. Приложение запомнит формат запроса в текущем профиле. В этом разделе отдельного браузера нет." FontSize="12" Foreground="#96A3B1" TextWrapping="Wrap" Margin="0,8,0,12"/>
-          <TextBlock x:Name="SpamTemplateBadge" Text="ШАБЛОН НЕ ЗАПИСАН" Foreground="#E3B76E" FontSize="10" FontWeight="Bold" Margin="0,4,0,16"/>
-          <TextBlock Text="ТЕКСТ СООБЩЕНИЯ" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
-          <TextBox x:Name="SpamMessageBox" Style="{StaticResource FieldBox}" MinHeight="90" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"/>
-          <TextBlock Text="ИНТЕРВАЛ / СЕКУНДЫ" Style="{StaticResource Eyebrow}" Margin="0,14,0,5"/>
-          <TextBox x:Name="SpamIntervalBox" Style="{StaticResource FieldBox}" Width="100" HorizontalAlignment="Left" Text="5"/>
-          <Button Content="ПРОВЕРИТЬ СОХРАНЁННЫЙ ФОРМАТ" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="SpamTraining_Click"/>
-          <StackPanel Orientation="Horizontal" Margin="0,15,0,0">
-           <Button Content="ЗАПУСТИТЬ" Style="{StaticResource PrimaryButton}" Click="SpamStart_Click"/>
-           <Button Content="ОСТАНОВИТЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="SpamStop_Click"/>
+        <TextBlock Text="ЧАТ / WEBVIEW2" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
+        <TextBlock Text="Браузер и автоматизация чата" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Border Grid.Column="0" Style="{StaticResource PanelBorder}" Padding="10" Margin="0,0,8,0">
+          <Grid>
+           <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+           <DockPanel Margin="5,0,5,7">
+            <TextBlock Text="CS2A.RU · ВСТРОЕННЫЙ БРАУЗЕР" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
+            <Button DockPanel.Dock="Right" Content="ОБНОВИТЬ" Style="{StaticResource SecondaryButton}" Padding="9,5" Click="BrowserReload_Click"/>
+           </DockPanel>
+           <wv2:WebView2CompositionControl x:Name="SiteBrowser" Grid.Row="1" DefaultBackgroundColor="#0B1119"/>
+          </Grid>
+         </Border>
+         <Border Grid.Column="1" Style="{StaticResource PanelBorder}" Margin="8,0,0,0">
+          <StackPanel>
+           <TextBlock Text="ОБУЧЕНИЕ ФОРМАТУ" Style="{StaticResource Eyebrow}"/>
+           <TextBlock Text="Один ручной пример" FontSize="19" FontWeight="SemiBold" Margin="0,6,0,5"/>
+           <TextBlock Text="Открой сайт, войди в аккаунт и отправь одно обычное сообщение в чат. Приложение запомнит реальный формат запроса." FontSize="11" Foreground="#96A3B1"/>
+           <TextBlock x:Name="SpamTemplateBadge" Text="ШАБЛОН НЕ ЗАПИСАН" Foreground="#E3B76E" FontSize="10" FontWeight="Bold" Margin="0,13,0,16"/>
+           <TextBlock Text="ТЕКСТ СООБЩЕНИЯ" Style="{StaticResource Eyebrow}" Margin="0,0,0,5"/>
+           <TextBox x:Name="SpamMessageBox" Style="{StaticResource FieldBox}" MinHeight="90" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"/>
+           <TextBlock Text="ИНТЕРВАЛ / СЕКУНДЫ" Style="{StaticResource Eyebrow}" Margin="0,14,0,5"/>
+           <TextBox x:Name="SpamIntervalBox" Style="{StaticResource FieldBox}" Width="100" HorizontalAlignment="Left" Text="5"/>
+           <Button Content="ПРОВЕРИТЬ ШАБЛОН" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="SpamTraining_Click"/>
+           <StackPanel Orientation="Horizontal" Margin="0,15,0,0">
+            <Button Content="ЗАПУСТИТЬ" Style="{StaticResource PrimaryButton}" Click="SpamStart_Click"/>
+            <Button Content="ОСТАНОВИТЬ" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="SpamStop_Click"/>
+           </StackPanel>
+           <TextBlock x:Name="SpamStateText" Text="Остановлено" FontSize="11" Foreground="#95A2B0" Margin="0,13,0,0"/>
           </StackPanel>
-          <TextBlock x:Name="SpamStateText" Text="Остановлено" FontSize="11" Foreground="#95A2B0" Margin="0,13,0,0"/>
-         </StackPanel>
-        </Border>
+         </Border>
+        </Grid>
        </StackPanel>
 
        <StackPanel x:Name="AccountPage" Visibility="Collapsed">
-        <TextBlock Text="АККАУНТ / ЛИЦЕНЗИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
-        <TextBlock Text="Подписка и подключение" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
+        <TextBlock Text="АККАУНТ / ЛОКАЛЬНАЯ СЕССИЯ" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
+        <TextBlock Text="Подключение CS2A" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
         <Border Style="{StaticResource PanelBorder}" MaxWidth="760" HorizontalAlignment="Left">
          <StackPanel>
           <TextBlock Text="ПОДПИСКА" Style="{StaticResource Eyebrow}"/>
           <TextBlock x:Name="SubscriptionInfoText" Text="Проверяем подписку…" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,7,0,15"/>
           <Border Height="1" Background="#293545" Margin="0,0,0,15"/>
-          <TextBlock Text="ТЕКУЩИЙ АККАУНТ CS2A" Style="{StaticResource Eyebrow}"/>
-          <TextBlock Text="Для подписки без мультиаккаунта регистрация и запись формата чата выполняются здесь. Укажи прокси, открой браузер вручную и сохрани регистрацию после входа." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,10" TextWrapping="Wrap"/>
-          <TextBlock Text="ПРОКСИ АККАУНТА" Style="{StaticResource Eyebrow}"/>
-          <TextBox x:Name="AccountProxyBox" Style="{StaticResource FieldBox}" Height="82" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" ToolTip="Один прокси или список строк: host:port:login:password | login:password@host:port | socks5://login:password@host:port"/>
-          <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
-           <Button Content="ОТКРЫТЬ БРАУЗЕР С ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="AccountProxyBrowser_Click"/>
-           <Button Content="ПРОВЕРИТЬ ПРОКСИ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountProxyTest_Click"/>
-          </StackPanel>
-          <TextBlock x:Name="AccountProxyStatusText" Text="Прокси не задан." FontSize="11" Foreground="#94A1AF" Margin="0,0,0,10" TextWrapping="Wrap"/>
-          <Button Content="ЗАПОМНИТЬ РЕГИСТРАЦИЮ И АКТИВИРОВАТЬ" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,12" Click="SaveRegistration_Click"/>
-          <Border Background="#080D14" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="420" Margin="0,0,0,12" ClipToBounds="True" Padding="10">
-           <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="ЖУРНАЛ ПРОКСИ И БРАУЗЕРА · HTTPS / TLS / НАВИГАЦИЯ" Foreground="#83A9D6" FontSize="10" FontWeight="Bold" Margin="2,0,0,8"/>
-            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="AccountProxyBrowserLog"><TextBlock Text="Здесь появятся события проверки прокси и отдельного окна браузера." Foreground="#78899C" FontSize="11" TextWrapping="Wrap" Margin="3"/></StackPanel></ScrollViewer>
-           </DockPanel>
-          </Border>
           <TextBlock Text="JWT / РЕЗЕРВНЫЙ СПОСОБ" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="Токен хранится только на этом устройстве и шифруется Windows DPAPI." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,14"/>
           <TextBox x:Name="JwtTokenBox" Style="{StaticResource FieldBox}" MinHeight="43"/>
           <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
            <Button Content="СОХРАНИТЬ ТОКЕН" Style="{StaticResource PrimaryButton}" Click="Connect_Click"/>
            <Button Content="УДАЛИТЬ ТОКЕН" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="Disconnect_Click"/>
           </StackPanel>
           <TextBlock x:Name="ConnectionStatusText" Text="Аккаунт не подключён." FontSize="11" Foreground="#94A1AF" Margin="0,16,0,0"/>
+          <Button Content="ОТКРЫТЬ САЙТ ВО ВСТРОЕННОМ БРАУЗЕРЕ" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,17,0,0" Click="OpenBrowserLogin_Click"/>
          </StackPanel>
         </Border>
-       </StackPanel>
-
-       <StackPanel x:Name="AccountsPage" Visibility="Collapsed">
-        <TextBlock Text="ПРОФИЛИ / CS2A" Style="{StaticResource Eyebrow}" Foreground="#83A9D6"/>
-        <TextBlock Text="Управление профилями" FontSize="29" FontWeight="Bold" Margin="0,7,0,15"/>
-        <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="0.88*"/><ColumnDefinition Width="1.55*"/></Grid.ColumnDefinitions>
-         <Border Grid.Column="0" Style="{StaticResource PanelBorder}" Margin="0,0,9,0" Padding="18">
-          <StackPanel>
-           <TextBlock Text="ВАШИ ПРОФИЛИ" Style="{StaticResource Eyebrow}"/>
-           <TextBlock Text="Каждый профиль хранит собственный JWT, прокси, cookies браузера и настройки автоматизации." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,14" TextWrapping="Wrap"/>
-           <ListBox x:Name="AccountsList" Height="220" Padding="6" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" DisplayMemberPath="DisplayName" SelectionChanged="AccountsList_SelectionChanged" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-           <Button Content="ДОБАВИТЬ ПРОФИЛЬ" Style="{StaticResource PrimaryButton}" Margin="0,12,0,0" Click="AccountAdd_Click"/>
-           <Button Content="СДЕЛАТЬ АКТИВНЫМ" Style="{StaticResource SecondaryButton}" Margin="0,8,0,0" Click="AccountSwitch_Click"/>
-           <Button Content="УДАЛИТЬ ПРОФИЛЬ" Style="{StaticResource DangerButton}" Margin="0,8,0,0" Click="AccountRemove_Click"/>
-           <Border Height="1" Background="#293545" Margin="0,17,0,13"/>
-           <TextBlock Text="ИЗОЛЯЦИЯ ДАННЫХ" Style="{StaticResource Eyebrow}"/>
-           <TextBlock Text="JWT и прокси защищены Windows DPAPI. Chromium использует отдельный каталог данных для каждого профиля." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,0" TextWrapping="Wrap"/>
-           <TextBlock Text="Мультиаккаунт доступен при лицензии от 365 дней или бессрочно." FontSize="10" Foreground="#71869B" Margin="0,10,0,0" TextWrapping="Wrap"/>
-          </StackPanel>
-         </Border>
-         <StackPanel Grid.Column="1">
-          <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,10" Padding="18">
-           <StackPanel>
-            <TextBlock Text="ПРОКСИ ВЫБРАННОГО ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
-            <TextBlock Text="Поддерживаются HTTP/HTTPS с логином и паролем, SOCKS5 с логином и паролем, SOCKS4/4a с user ID. Вставь один прокси или список строк — приложение проверит их и выберет самый быстрый рабочий по TCP ping." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
-            <TextBox x:Name="ProfileProxyBox" Height="82" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="Один прокси или список строк: host:port:login:password | http://login:password@host:port | https://host:port | socks5://login:password@host:1080 | socks4a://host:1080"/>
-            <StackPanel Orientation="Horizontal" Margin="0,10,0,5">
-             <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
-             <Button Content="ПРОВЕРИТЬ СОЕДИНЕНИЕ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
-            </StackPanel>
-            <TextBlock x:Name="ProfileProxyStatusText" Text="Прокси не настроен. Для браузера профиля прокси обязателен." FontSize="11" Foreground="#94A1AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
-            <Border Height="1" Background="#293545" Margin="0,16,0,14"/>
-            <TextBlock Text="РЕФЕРАЛЬНАЯ ССЫЛКА ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
-            <TextBlock Text="Необязательно. Укажи свою ссылку приглашения CS2A — поле изначально пустое." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,8" TextWrapping="Wrap"/>
-            <TextBox x:Name="ProfileReferralBox" Height="40" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="https://cs2a.run/ref/ваш-код"/>
-            <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
-             <Button Content="СОХРАНИТЬ ССЫЛКУ" Style="{StaticResource SecondaryButton}" Click="ProfileReferralSave_Click"/>
-             <Button Content="ОТКРЫТЬ РЕФЕРАЛЬНУЮ ССЫЛКУ" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="ProfileReferralOpen_Click"/>
-            </StackPanel>
-            <TextBlock x:Name="ProfileReferralStatusText" Text="Реферальная ссылка не задана." FontSize="11" Foreground="#94A1AF" Margin="0,8,0,0" TextWrapping="Wrap"/>
-           </StackPanel>
-          </Border>
-          <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,0" Padding="18">
-           <StackPanel>
-            <Grid>
-             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-             <StackPanel>
-              <TextBlock Text="АВТОРИЗАЦИЯ CS2A" Style="{StaticResource Eyebrow}"/>
-              <TextBlock Text="Отдельный браузер профиля" FontSize="16" FontWeight="SemiBold" Foreground="#DCE8F5" Margin="0,5,0,0"/>
-             </StackPanel>
-             <Button Grid.Column="1" Content="ВОЙТИ" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" Click="ProfileAuthBrowser_Click"/>
-            </Grid>
-            <TextBlock Text="Войди в активный профиль. JWT сохраняется автоматически; cookies авторизации копируются только в отдельную сессию браузера чата этого профиля. Для другого профиля сначала нажми «Сделать активным»." FontSize="11" Foreground="#94A1AF" Margin="0,8,0,10" TextWrapping="Wrap"/>
-            <Border Background="#080D14" BorderBrush="#293545" BorderThickness="1" CornerRadius="6" Height="470" ClipToBounds="True" Padding="10">
-             <DockPanel>
-              <TextBlock DockPanel.Dock="Top" Text="ЖУРНАЛ ПРОКСИ И БРАУЗЕРА · HTTPS / TLS / НАВИГАЦИЯ" Foreground="#83A9D6" FontSize="10" FontWeight="Bold" Margin="2,0,0,8"/>
-              <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileProxyBrowserLog"><TextBlock Text="Здесь появятся события проверки прокси и отдельного окна браузера." Foreground="#78899C" FontSize="11" TextWrapping="Wrap" Margin="3"/></StackPanel></ScrollViewer>
-             </DockPanel>
-            </Border>
-           </StackPanel>
-          </Border>
-         </StackPanel>
-        </Grid>
        </StackPanel>
 
        <StackPanel x:Name="SettingsPage" Visibility="Collapsed">
