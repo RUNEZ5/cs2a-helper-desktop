@@ -58,6 +58,14 @@ public partial class MainWindow : Window
     private ChromiumWebBrowser? _authBrowser;
     private RequestContext? _authBrowserRequestContext;
     private LocalProxyBridge? _authBrowserProxyBridge;
+    private readonly Dictionary<string, BrowserProfileSession> _browserSessions = new(StringComparer.Ordinal);
+    private sealed record BrowserProfileSession(
+        string ProfileId,
+        ChromiumWebBrowser Browser,
+        RequestContext RequestContext,
+        LocalProxyBridge ProxyBridge,
+        Window Window,
+        Grid Host);
     private Window? _authBrowserWindow;
     private Grid? _authBrowserWindowHost;
     private bool _allowAuthBrowserWindowClose;
@@ -969,49 +977,108 @@ public partial class MainWindow : Window
 
     private void ResetBrowserForAccount()
     {
-        ResetAuthBrowserForAccount();
+        DetachAuthBrowserForAccount();
         _browserNavigation?.TrySetCanceled();
         _browserNavigation = null;
     }
 
-    private void ResetAuthBrowserForAccount()
+    // Switching accounts detaches the active window but keeps its Chromium context,
+    // cookies, cache and upstream proxy alive for the next time that profile is selected.
+    private void DetachAuthBrowserForAccount()
     {
         _authBrowserReady = false;
         _browserReady = false;
-        _authBrowserProfileId = null;
-
         if (_authBrowserWindow is not null)
         {
-            _allowAuthBrowserWindowClose = true;
-            try { _authBrowserWindow.Close(); }
-            catch (Exception ex) { _logger.Write("proxy", $"Не удалось закрыть окно Chromium: {ex.Message}", "warning"); }
-            finally
-            {
-                _allowAuthBrowserWindowClose = false;
-                _authBrowserWindow = null;
-                _authBrowserWindowHost = null;
-            }
+            try { _authBrowserWindow.Hide(); } catch { }
         }
-
-        var browser = _authBrowser;
         _authBrowser = null;
-        if (browser is not null)
+        _authBrowserRequestContext = null;
+        _authBrowserProxyBridge = null;
+        _authBrowserWindow = null;
+        _authBrowserWindowHost = null;
+        _authBrowserProfileId = null;
+    }
+
+    private void ResetAuthBrowserForAccount()
+    {
+        var profileId = _authBrowserProfileId;
+        if (!string.IsNullOrWhiteSpace(profileId) && _browserSessions.Remove(profileId, out var session))
         {
+            _allowAuthBrowserWindowClose = true;
+            try { session.Window.Close(); } catch { }
+            finally { _allowAuthBrowserWindowClose = false; }
             try
             {
-                browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
-                if (browser.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(browser);
-                browser.Dispose();
+                session.Browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+                if (session.Browser.Parent is System.Windows.Controls.Panel parent)
+                    parent.Children.Remove(session.Browser);
+                session.Browser.Dispose();
             }
             catch (Exception ex) { _logger.Write("account", $"Не удалось закрыть Chromium: {ex.Message}", "warning"); }
+            try { session.RequestContext.Dispose(); } catch { }
+            _ = session.ProxyBridge.DisposeAsync();
+        }
+        else
+        {
+            // Covers a partially-created session that failed before it was registered.
+            if (_authBrowserWindow is not null)
+            {
+                _allowAuthBrowserWindowClose = true;
+                try { _authBrowserWindow.Close(); } catch { }
+                finally { _allowAuthBrowserWindowClose = false; }
+            }
+            try { _authBrowser?.Dispose(); } catch { }
+            try { _authBrowserRequestContext?.Dispose(); } catch { }
+            if (_authBrowserProxyBridge is not null) _ = _authBrowserProxyBridge.DisposeAsync();
         }
 
-        try { _authBrowserRequestContext?.Dispose(); } catch { }
+        _authBrowserReady = false;
+        _browserReady = false;
+        _authBrowser = null;
         _authBrowserRequestContext = null;
-
-        var bridge = _authBrowserProxyBridge;
         _authBrowserProxyBridge = null;
-        if (bridge is not null) _ = bridge.DisposeAsync();
+        _authBrowserWindow = null;
+        _authBrowserWindowHost = null;
+        _authBrowserProfileId = null;
+    }
+
+    private void DisposeAllBrowserSessions()
+    {
+        foreach (var profileId in _browserSessions.Keys.ToArray())
+        {
+            if (_authBrowserProfileId == profileId) ResetAuthBrowserForAccount();
+            else if (_browserSessions.Remove(profileId, out var session))
+            {
+                _allowAuthBrowserWindowClose = true;
+                try { session.Window.Close(); } catch { }
+                finally { _allowAuthBrowserWindowClose = false; }
+                try
+                {
+                    session.Browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+                    if (session.Browser.Parent is System.Windows.Controls.Panel parent)
+                        parent.Children.Remove(session.Browser);
+                    session.Browser.Dispose();
+                }
+                catch { }
+                try { session.RequestContext.Dispose(); } catch { }
+                _ = session.ProxyBridge.DisposeAsync();
+            }
+        }
+        if (_authBrowser is not null) ResetAuthBrowserForAccount();
+    }
+
+    private void ActivateBrowserSession(BrowserProfileSession session)
+    {
+        _authBrowser = session.Browser;
+        _authBrowserRequestContext = session.RequestContext;
+        _authBrowserProxyBridge = session.ProxyBridge;
+        _authBrowserWindow = session.Window;
+        _authBrowserWindowHost = session.Host;
+        _authBrowserProfileId = session.ProfileId;
+        _authBrowserReady = session.Browser.IsBrowserInitialized;
+        _browserReady = _authBrowserReady;
+        ShowAuthBrowserWindow();
     }
 
     private void AccountAdd_Click(object sender, RoutedEventArgs e)
@@ -1531,7 +1598,14 @@ public partial class MainWindow : Window
             ShowAuthBrowserWindow();
             return;
         }
-        if (_authBrowser is not null) ResetAuthBrowserForAccount();
+        if (_browserSessions.TryGetValue(accountId, out var existingSession))
+        {
+            if (_authBrowser is not null) DetachAuthBrowserForAccount();
+            ActivateBrowserSession(existingSession);
+            ProfileProxyStatusText.Text = "Открыта сохранённая изолированная Chromium-сессия этого профиля.";
+            return;
+        }
+        if (_authBrowser is not null) DetachAuthBrowserForAccount();
 
         try
         {
@@ -1709,6 +1783,11 @@ public partial class MainWindow : Window
         _authBrowserWindow = window;
         _authBrowserWindowHost = host;
         host.Children.Add(browser);
+        if (_authBrowserProfileId is not null && _authBrowserRequestContext is not null && _authBrowserProxyBridge is not null)
+        {
+            _browserSessions[_authBrowserProfileId] = new BrowserProfileSession(
+                _authBrowserProfileId, browser, _authBrowserRequestContext, _authBrowserProxyBridge, window, host);
+        }
         _logger.Write("proxy", "Создано отдельное окно Chromium для профиля.", "ok");
     }
 
@@ -1741,6 +1820,8 @@ public partial class MainWindow : Window
 
     private void Browser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
     {
+        // Hidden profile windows must never write credentials into the currently selected profile.
+        if (sender is not ChromiumWebBrowser browser || !ReferenceEquals(browser, _authBrowser)) return;
         var raw = e.Message?.ToString() ?? "";
         Dispatcher.BeginInvoke(new Action(() => _ = HandleBrowserMessageAsync(raw)));
     }
@@ -2170,7 +2251,7 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         StopSpamLoop("Приложение закрывается");
-        ResetAuthBrowserForAccount();
+        DisposeAllBrowserSessions();
         _clockTimer.Stop();
         _raffleStateTimer.Stop();
         _automation.Dispose();
