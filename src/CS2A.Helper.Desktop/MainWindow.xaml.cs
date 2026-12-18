@@ -685,7 +685,7 @@ public partial class MainWindow : Window
             if (parsedCandidates.Count > 1 || !proxy.Contains("://", StringComparison.Ordinal))
             {
                 ProfileProxyStatusText.Text = "Определяю тип прокси и проверяю HTTP, HTTPS и SOCKS5…";
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
                 var detected = await TestProxyCandidatesAsync(profileId, proxy, timeout.Token);
                 if (!detected.Success)
                     throw new InvalidOperationException($"Не удалось определить рабочий протокол прокси. {detected.Message}");
