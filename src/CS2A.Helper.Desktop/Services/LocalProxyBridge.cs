@@ -19,6 +19,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Action<string>? _diagnostic;
     private readonly Task _acceptTask;
+    private long _routedConnections;
 
     private LocalProxyBridge(ProxyEndpoint upstream, Action<string>? diagnostic)
     {
@@ -32,6 +33,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
     }
 
     public string Address { get; }
+    public long RoutedConnections => Interlocked.Read(ref _routedConnections);
 
     public static Task<LocalProxyBridge> StartAsync(
         ProxyEndpoint upstream, Action<string>? diagnostic = null)
@@ -82,6 +84,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                 {
                     var target = ParseAuthority(requestLine[1], 443);
                     await using var upstream = await OpenTunnelAsync(target.Host, target.Port, token);
+                    Interlocked.Increment(ref _routedConnections);
                     await clientStream.WriteAsync(
                         Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection established\r\nProxy-Agent: CS2A-Helper\r\n\r\n"), token);
                     await RelayAsync(clientStream, upstream, token);
@@ -103,6 +106,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                 {
                     await using var upstream = await ProxyEndpoint.ConnectSocksAsync(
                         _upstream, new DnsEndPoint(destination.Host, port), token);
+                    Interlocked.Increment(ref _routedConnections);
                     var rewritten = RewriteForOrigin(header, destination);
                     await upstream.WriteAsync(rewritten, token);
                     await RelayAsync(clientStream, upstream, token);
@@ -112,6 +116,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                     await using var upstream = await OpenProxyStreamAsync(token);
                     var forwarded = AddUpstreamAuthentication(header);
                     await upstream.WriteAsync(forwarded, token);
+                    Interlocked.Increment(ref _routedConnections);
                     await RelayAsync(clientStream, upstream, token);
                 }
             }
