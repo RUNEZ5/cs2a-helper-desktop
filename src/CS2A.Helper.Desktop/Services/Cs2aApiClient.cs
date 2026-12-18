@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
@@ -43,12 +46,92 @@ public sealed class Cs2aApiClient : IDisposable
         return (response.StatusCode, await response.Content.ReadAsStringAsync(token));
     }
 
+    private static async Task<string?> ProbeHttpConnectAsync(
+        ProxyEndpoint endpoint, string destinationHost, int destinationPort, CancellationToken token)
+    {
+        if (endpoint.IsSocks) return null;
+
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(endpoint.Host, endpoint.Port, token);
+        Stream stream = tcp.GetStream();
+        SslStream? secureStream = null;
+        if (endpoint.Scheme == "https")
+        {
+            secureStream = new SslStream(stream, leaveInnerStreamOpen: false);
+            await secureStream.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions { TargetHost = endpoint.Host }, token);
+            stream = secureStream;
+        }
+
+        try
+        {
+            var request = new StringBuilder()
+                .Append($"CONNECT {destinationHost}:{destinationPort} HTTP/1.1\r\n")
+                .Append($"Host: {destinationHost}:{destinationPort}\r\n")
+                .Append("Proxy-Connection: Keep-Alive\r\n");
+            if (endpoint.HasCredentials)
+            {
+                var rawCredentials = Encoding.UTF8.GetBytes($"{endpoint.Username ?? ""}:{endpoint.Password ?? ""}");
+                request.Append("Proxy-Authorization: Basic ")
+                    .Append(Convert.ToBase64String(rawCredentials)).Append("\r\n");
+            }
+            request.Append("\r\n");
+            var bytes = Encoding.ASCII.GetBytes(request.ToString());
+            await stream.WriteAsync(bytes, token);
+            await stream.FlushAsync(token);
+
+            using var headerBuffer = new MemoryStream();
+            var one = new byte[1];
+            while (headerBuffer.Length < 32768)
+            {
+                var read = await stream.ReadAsync(one, token);
+                if (read == 0) throw new EndOfStreamException("Прокси закрыл соединение до ответа на CONNECT.");
+                headerBuffer.WriteByte(one[0]);
+                var data = headerBuffer.GetBuffer();
+                var n = (int)headerBuffer.Length;
+                if (n >= 4 && data[n - 4] == 13 && data[n - 3] == 10 && data[n - 2] == 13 && data[n - 1] == 10)
+                    break;
+            }
+
+            var headerText = Encoding.Latin1.GetString(headerBuffer.ToArray());
+            var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length == 0) throw new IOException("Прокси вернул пустой ответ на CONNECT.");
+            var statusLine = lines[0];
+            var details = lines.Skip(1)
+                .Where(line => line.StartsWith("Proxy-Authenticate:", StringComparison.OrdinalIgnoreCase) ||
+                               line.StartsWith("Server:", StringComparison.OrdinalIgnoreCase) ||
+                               line.StartsWith("Via:", StringComparison.OrdinalIgnoreCase) ||
+                               line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                .Take(4);
+            var detailText = string.Join("; ", details);
+            return string.IsNullOrEmpty(detailText) ? statusLine : $"{statusLine}; {detailText}";
+        }
+        finally
+        {
+            if (secureStream is not null) await secureStream.DisposeAsync();
+        }
+    }
+
     public async Task<(bool Success, string Message, long ElapsedMs)> TestProxyAsync(
         string profileId, string proxyUrl, CancellationToken token = default)
     {
         var stopwatch = Stopwatch.StartNew();
         try
         {
+            var endpoint = ProxyEndpoint.Parse(proxyUrl)
+                ?? throw new UriFormatException("Не удалось распознать адрес прокси.");
+            var connectProbe = await ProbeHttpConnectAsync(endpoint, "cs2a.run", 443, token);
+            if (connectProbe is not null && !connectProbe.Contains(" 200 ", StringComparison.Ordinal))
+            {
+                stopwatch.Stop();
+                var diagnosis = connectProbe.Contains(" 407 ", StringComparison.Ordinal)
+                    ? "Прокси отклонил логин/пароль (407)."
+                    : connectProbe.Contains(" 502 ", StringComparison.Ordinal)
+                        ? "Прокси не смог создать HTTPS-туннель до cs2a.run (502). Это ответ прокси/upstream, а не ошибка сертификата браузера."
+                        : "Прокси не подтвердил создание HTTPS-туннеля.";
+                return (false, $"{diagnosis} Ответ: {connectProbe}", stopwatch.ElapsedMilliseconds);
+            }
+
             using var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(15));
 
             // First test the proxy itself against a neutral HTTPS endpoint. Then test
