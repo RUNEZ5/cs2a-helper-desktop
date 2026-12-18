@@ -140,7 +140,8 @@ public sealed class Cs2aApiClient : IDisposable
             {
                 "https://api.ipify.org?format=json",
                 "https://www.cloudflare.com/cdn-cgi/trace",
-                "https://example.com/"
+                "https://example.com/",
+                "https://cs2a.run/"
             };
             var failures = new List<string>();
             foreach (var target in targets)
