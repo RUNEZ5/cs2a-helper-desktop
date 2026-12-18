@@ -157,7 +157,7 @@ public sealed class Cs2aApiClient : IDisposable
                 $"Прокси отвечает · TCP ping {tcpPing} мс · HTTPS до cs2a.run {requestTimer.ElapsedMilliseconds} мс · HTTP {(int)response.StatusCode}.",
                 stopwatch.ElapsedMilliseconds);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or UriFormatException or
                                    ArgumentException or IOException or SocketException or AuthenticationException)
         {
             stopwatch.Stop();
