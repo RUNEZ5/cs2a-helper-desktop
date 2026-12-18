@@ -16,11 +16,11 @@ public sealed class FarmService
         _logger = logger;
     }
 
-    public async Task<FarmActionResult> ClaimOpenDailyEggAsync(string jwt, bool sellItem, CancellationToken token = default, string? profileId = null)
+    public async Task<FarmActionResult> ClaimOpenDailyEggAsync(string jwt, bool sellItem, CancellationToken token = default)
     {
         try
         {
-            var stateResponse = await _api.GetAsync("/v1/farm/state", jwt, token, profileId);
+            var stateResponse = await _api.GetAsync("/v1/farm/state", jwt, token);
             if (!IsSuccess(stateResponse.Status))
                 return Fail($"Не удалось проверить ферму: HTTP {(int)stateResponse.Status}");
 
@@ -54,12 +54,12 @@ public sealed class FarmService
 
             _logger.Write("farm", $"Найдено яйцо {slug} (уровень {tier}).", "ok");
 
-            var claim = await _api.PostAsync("/v1/farm/eggs/daily/claim", jwt, new { tier }, "cs2a.run", token, profileId);
+            var claim = await _api.PostAsync("/v1/farm/eggs/daily/claim", jwt, new { tier }, "cs2a.run", token);
             var claimError = GetApiError(claim.Status, claim.Body);
             if (claimError is not null) return Fail($"Не удалось забрать яйцо: {claimError}");
 
             _logger.Write("farm", $"Яйцо {slug} забрано, открываю кейс.", "ok");
-            var show = await _api.GetAsync($"/v1/box/{Uri.EscapeDataString(slug)}/show", jwt, token, profileId);
+            var show = await _api.GetAsync($"/v1/box/{Uri.EscapeDataString(slug)}/show", jwt, token);
             if (!IsSuccess(show.Status))
                 return Fail($"Яйцо забрано, но параметры кейса получить не удалось (HTTP {(int)show.Status}).");
 
@@ -68,7 +68,7 @@ public sealed class FarmService
             var boxAmount = ReadInt(showData, "price", ReadInt(showData, "amount", ReadInt(showData, "boxAmount", 0)));
 
             var open = await _api.PostAsync("/v1/box/open", jwt,
-                new { boxId, count = 1, duration = 5000, isFree = true, boxAmount }, "cs2a.run", token, profileId);
+                new { boxId, count = 1, duration = 5000, isFree = true, boxAmount }, "cs2a.run", token);
             var openError = GetApiError(open.Status, open.Body);
             if (openError is not null)
                 return Fail($"Яйцо забрано, но кейс открыть не удалось: {openError}");
@@ -86,7 +86,7 @@ public sealed class FarmService
             if (sellItem && itemId > 0)
             {
                 var sale = await _api.PostAsync("/marketplace/exchange-items", jwt,
-                    new { userItemIds = new[] { itemId }, wishItemIds = Array.Empty<int>() }, "cs2a.run", token, profileId);
+                    new { userItemIds = new[] { itemId }, wishItemIds = Array.Empty<int>() }, "cs2a.run", token);
                 var saleError = GetApiError(sale.Status, sale.Body);
                 if (saleError is null)
                 {
