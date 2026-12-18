@@ -87,6 +87,29 @@ public sealed record ProxyEndpoint(
         return new ProxyEndpoint(scheme, uri.Host, uri.Port, username, password);
     }
 
+    public static IReadOnlyList<string> ParseCandidates(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return Array.Empty<string>();
+        var candidates = new List<string>();
+        foreach (var rawLine in input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = rawLine.Trim().TrimStart('-', '•', '\t', ' ');
+            var metadataSeparator = candidate.LastIndexOf(": ", StringComparison.Ordinal);
+            if (metadataSeparator >= 0)
+                candidate = candidate[(metadataSeparator + 2)..].Trim();
+            candidate = candidate.Trim('"');
+            if (candidate.Length == 0) continue;
+            try
+            {
+                if (Parse(candidate) is not null &&
+                    !candidates.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                    candidates.Add(candidate);
+            }
+            catch (FormatException) { }
+        }
+        return candidates;
+    }
+
     private static bool LooksLikeHost(string value) =>
         IPAddress.TryParse(value, out _) || value.Equals("localhost", StringComparison.OrdinalIgnoreCase) || value.Contains('.');
 
