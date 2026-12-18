@@ -1581,8 +1581,13 @@ public partial class MainWindow : Window
                 ["server"] = _authBrowserProxyBridge.Address,
                 ["bypass_list"] = "localhost;127.0.0.1"
             };
-            if (!_authBrowserRequestContext.SetPreference("proxy", proxyPreferences, out var preferenceError))
-                throw new InvalidOperationException($"Chromium не принял настройки прокси: {preferenceError}");
+            var preferenceResult = await Cef.UIThreadTaskFactory.StartNew(() =>
+            {
+                var accepted = _authBrowserRequestContext.SetPreference("proxy", proxyPreferences, out var error);
+                return (Accepted: accepted, Error: error);
+            });
+            if (!preferenceResult.Accepted)
+                throw new InvalidOperationException($"Chromium не принял настройки прокси: {preferenceResult.Error}");
 
             const string bridgeScript = """
                 (() => {
