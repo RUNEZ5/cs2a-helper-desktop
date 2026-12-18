@@ -1487,7 +1487,32 @@ public partial class MainWindow : Window
                 "CS2A Helper", "Chromium");
             var profile = Path.Combine(root, accountId);
             Directory.CreateDirectory(profile);
-            _authBrowserRequestContext = new RequestContext(new RequestContextSettings { CachePath = profile });
+            _authBrowserRequestContext = new RequestContext(new RequestContextSettings
+            {
+                CachePath = profile,
+                PersistSessionCookies = true
+            });
+
+            var browser = new ChromiumWebBrowser(null, _authBrowserRequestContext);
+            _authBrowser = browser;
+            _authBrowserProfileId = accountId;
+            CreateAuthBrowserWindow(browser);
+            ShowAuthBrowserWindow();
+
+            if (!browser.IsBrowserInitialized)
+            {
+                var initialized = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                EventHandler? initializedHandler = null;
+                initializedHandler = (_, _) =>
+                {
+                    if (!browser.IsBrowserInitialized) return;
+                    browser.IsBrowserInitializedChanged -= initializedHandler;
+                    initialized.TrySetResult(true);
+                };
+                browser.IsBrowserInitializedChanged += initializedHandler;
+                if (browser.IsBrowserInitialized) initialized.TrySetResult(true);
+                await initialized.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            }
 
             var proxyPreferences = new Dictionary<string, object>
             {
@@ -1497,11 +1522,6 @@ public partial class MainWindow : Window
             };
             if (!_authBrowserRequestContext.SetPreference("proxy", proxyPreferences, out var preferenceError))
                 throw new InvalidOperationException($"Chromium не принял настройки прокси: {preferenceError}");
-
-            var browser = new ChromiumWebBrowser("about:blank", _authBrowserRequestContext);
-            _authBrowser = browser;
-            _authBrowserProfileId = accountId;
-            CreateAuthBrowserWindow(browser);
 
             const string bridgeScript = """
                 (() => {
@@ -1546,7 +1566,6 @@ public partial class MainWindow : Window
             browser.RenderProcessTerminated += (_, args) =>
                 _logger.Write("proxy", $"Процесс Chromium завершился: {args.Status}.", "bad");
 
-            ShowAuthBrowserWindow();
             _logger.Write("proxy", $"Открываю cs2a.run через локальный прокси-мост ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}).", "info");
             browser.Load("https://cs2a.run");
             var loaded = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
@@ -1560,6 +1579,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            ResetAuthBrowserForAccount();
             ProfileProxyStatusText.Text = $"Браузер Chromium недоступен: {ex.Message}";
             _logger.Write("proxy", $"Ошибка Chromium/прокси: {ex.Message}", "bad");
         }
