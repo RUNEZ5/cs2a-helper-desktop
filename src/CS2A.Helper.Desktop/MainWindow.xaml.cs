@@ -690,6 +690,9 @@ public partial class MainWindow : Window
                 proxy = detected.Proxy;
                 ProfileProxyBox.Text = proxy;
             }
+            var previousProxy = AccountStore.GetProxy(profileId);
+            if (!string.Equals(previousProxy ?? "", proxy, StringComparison.Ordinal))
+                DisposeBrowserSession(profileId);
             if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Профиль не найден.");
             _api.InvalidateProfile(profileId);
             ProfileProxyStatusText.Text = "Прокси сохранён. Запускаю изолированный браузер…";
