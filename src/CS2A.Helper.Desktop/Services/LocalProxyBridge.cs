@@ -243,7 +243,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
     }
 
     private static string FormatAuthority(string host, int port) =>
-        $"{(host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host)}:{port}";
+        $"{(host.Contains(':') ? $"[{host}]" : host)}:{port}";
 
     private static int GetStatusCode(byte[] response)
     {
