@@ -680,6 +680,16 @@ public partial class MainWindow : Window
         try
         {
             _ = ProxyEndpoint.Parse(proxy);
+            if (!proxy.Contains("://", StringComparison.Ordinal))
+            {
+                ProfileProxyStatusText.Text = "Тип прокси не указан. Автоматически проверяю HTTP, HTTPS и SOCKS5…";
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                var detected = await TestProxyCandidatesAsync(profileId, proxy, timeout.Token);
+                if (!detected.Success)
+                    throw new InvalidOperationException($"Не удалось определить рабочий протокол прокси. {detected.Message}");
+                proxy = detected.Proxy;
+                ProfileProxyBox.Text = proxy;
+            }
             if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Профиль не найден.");
             _api.InvalidateProfile(profileId);
             ProfileProxyStatusText.Text = "Прокси сохранён. Запускаю изолированный браузер…";
