@@ -609,7 +609,7 @@ public partial class MainWindow : Window
             try
             {
                 using var candidateTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                candidateTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+                candidateTimeout.CancelAfter(TimeSpan.FromSeconds(28));
                 var result = await _api.TestProxyAsync(profileId, candidate, candidateTimeout.Token);
                 return (Proxy: candidate, Success: result.Success, Message: result.Message, ElapsedMs: result.ElapsedMs);
             }
@@ -653,7 +653,7 @@ public partial class MainWindow : Window
             AccountProxyStatusText.Text = candidates.Count > 1
                 ? $"Проверяю список: {candidates.Count} прокси…"
                 : "Проверяю внешний HTTPS-маршрут через прокси…";
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 30));
             var result = await TestProxyCandidatesAsync(BrowserProfileId!, rawInput, timeout.Token);
             if (result.Success)
             {
