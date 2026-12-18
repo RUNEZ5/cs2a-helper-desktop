@@ -50,7 +50,6 @@ public partial class MainWindow : Window
     private System.Windows.Forms.NotifyIcon? _trayIcon;
 
     private readonly LicenseResult? _license;
-    public bool MultiAccountEnabled => _license?.MultiAccountEnabled == true;
 
     public MainWindow(LicenseResult? license = null)
     {
