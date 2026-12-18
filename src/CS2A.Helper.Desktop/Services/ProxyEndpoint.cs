@@ -33,9 +33,9 @@ public sealed record ProxyEndpoint(
                 port is >= 1 and <= 65535)
             {
                 // host:port:username:password (password may itself contain colons).
-                var username = fields[2];
-                var password = string.Join(':', fields.Skip(3));
-                value = $"http://{Uri.EscapeDataString(username)}:{Uri.EscapeDataString(password)}@{FormatHost(fields[0])}:{port}";
+                var inlineUsername = fields[2];
+                var inlinePassword = string.Join(':', fields.Skip(3));
+                value = $"http://{Uri.EscapeDataString(inlineUsername)}:{Uri.EscapeDataString(inlinePassword)}@{FormatHost(fields[0])}:{port}";
             }
             else if (!value.Contains('@') && fields.Length == 3 &&
                 int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
