@@ -1091,7 +1091,7 @@ public partial class MainWindow : Window
         if (_pendingProfileId is not null) { MessageBox.Show(this, "Сначала заверши текущую регистрацию кнопкой «Запомнить регистрацию».", "Регистрация профиля", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         var draft = AccountStore.CreatePendingAccount();
         _pendingProfileId = draft.Id; _pendingRegistrationJwt = null; _pendingRegistrationUsername = null;
-        ResetAuthBrowserForAccount(); RefreshAccountsList(draft.Id); LoadActiveProfileProxy();
+        DetachAuthBrowserForAccount(); RefreshAccountsList(draft.Id); LoadActiveProfileProxy();
         ProfileProxyStatusText.Text = "Черновик создан. Введи прокси, сохрани его, затем нажми «Открыть браузер с прокси».";
         SetAccountStatus("Регистрация профиля", "Текущий активный аккаунт не изменён до сохранения регистрации.");
         _logger.Write("account", "Создан черновик регистрации без переключения активного аккаунта.", "info"); ShowPage("Accounts");
@@ -1122,7 +1122,7 @@ public partial class MainWindow : Window
                 _api.InvalidateProfile(replaced);
             }
             _replacedProfileId = null;
-            ResetAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
+            DetachAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
             await LinkCurrentAccountAsync("сохранение новой регистрации");
             SetAccountStatus("Профиль активирован", $"Регистрация сохранена: {saved.DisplayName}. Прокси и авторизация закреплены за профилем.");
             ProfileProxyStatusText.Text = "Регистрация сохранена. Этот профиль теперь активен; браузер открывается только вручную.";
@@ -1748,6 +1748,8 @@ public partial class MainWindow : Window
             if (!ReferenceEquals(_authBrowser, browser) || BrowserProfileId != accountId) return;
             _authBrowserReady = true;
             _browserReady = true;
+            _browserSessions[accountId] = new BrowserProfileSession(
+                accountId, browser, _authBrowserRequestContext, _authBrowserProxyBridge, _authBrowserWindow!, _authBrowserWindowHost!);
             ProfileProxyStatusText.Text = "Chromium открыт через прокси. Выполни вход, затем нажми «Запомнить регистрацию».";
         }
         catch (Exception ex)
@@ -1783,11 +1785,6 @@ public partial class MainWindow : Window
         _authBrowserWindow = window;
         _authBrowserWindowHost = host;
         host.Children.Add(browser);
-        if (_authBrowserProfileId is not null && _authBrowserRequestContext is not null && _authBrowserProxyBridge is not null)
-        {
-            _browserSessions[_authBrowserProfileId] = new BrowserProfileSession(
-                _authBrowserProfileId, browser, _authBrowserRequestContext, _authBrowserProxyBridge, window, host);
-        }
         _logger.Write("proxy", "Создано отдельное окно Chromium для профиля.", "ok");
     }
 
