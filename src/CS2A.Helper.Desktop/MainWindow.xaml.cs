@@ -949,6 +949,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private void StopAccountBoundAutomation()
+    {
+        StopSpamLoop("Автоматизация остановлена перед сменой аккаунта");
+        _automation.StopFarm();
+        _automation.StopRaffles();
+        _settings.FarmAutoClaim = false;
+        _settings.RafflesAutoJoin = false;
+        _loadingProfileSettings = true;
+        try
+        {
+            FarmAutoClaimCheck.IsChecked = false;
+            RafflesAutoCheck.IsChecked = false;
+        }
+        finally { _loadingProfileSettings = false; }
+        _settings.Save();
+        RefreshRaffleAutoButtons();
+    }
+
     private void ResetBrowserForAccount()
     {
         ResetAuthBrowserForAccount();
@@ -1535,7 +1553,8 @@ public partial class MainWindow : Window
                 PersistSessionCookies = true
             });
 
-            var browser = new ChromiumWebBrowser(null, _authBrowserRequestContext);
+            var browser = new ChromiumWebBrowser();
+            browser.RequestContext = _authBrowserRequestContext;
             _authBrowser = browser;
             _authBrowserProfileId = accountId;
             CreateAuthBrowserWindow(browser);
@@ -1544,7 +1563,7 @@ public partial class MainWindow : Window
             if (!browser.IsBrowserInitialized)
             {
                 var initialized = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                EventHandler? initializedHandler = null;
+                DependencyPropertyChangedEventHandler? initializedHandler = null;
                 initializedHandler = (_, _) =>
                 {
                     if (!browser.IsBrowserInitialized) return;
@@ -1605,8 +1624,7 @@ public partial class MainWindow : Window
                 _logger.Write("proxy", $"Ошибка Chromium при загрузке {args.FailedUrl}: {args.ErrorText}", "bad");
                 navigation.TrySetResult(false);
             };
-            browser.RenderProcessTerminated += (_, args) =>
-                _logger.Write("proxy", $"Процесс Chromium завершился: {args.Status}.", "bad");
+            // Chromium process failures are reported through LoadError and the CEF log.
 
             _logger.Write("proxy", $"Открываю cs2a.run через локальный прокси-мост ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}).", "info");
             browser.Load("https://cs2a.run");
