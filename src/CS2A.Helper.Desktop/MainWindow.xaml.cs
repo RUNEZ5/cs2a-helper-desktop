@@ -1794,7 +1794,8 @@ public partial class MainWindow : Window
             {
                 "https://api.ipify.org?format=json",
                 "https://www.cloudflare.com/cdn-cgi/trace",
-                "https://ifconfig.me/ip"
+                "https://ifconfig.me/ip",
+                "https://cs2a.run/"
             })
             {
                 navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1806,11 +1807,20 @@ public partial class MainWindow : Window
                     var loadedProbe = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(12));
                     if (!loadedProbe) continue;
                     var bodyResult = await browser.EvaluateScriptAsync("document.body ? document.body.innerText : ''");
-                    if (!bodyResult.Success) continue;
-                    browserExitIp = ExtractPublicIp(bodyResult.Result?.ToString());
-                    if (string.IsNullOrWhiteSpace(browserExitIp)) continue;
-                    browserRouteVerified = true;
-                    break;
+                    if (bodyResult.Success)
+                        browserExitIp = ExtractPublicIp(bodyResult.Result?.ToString());
+                    if (!string.IsNullOrWhiteSpace(browserExitIp))
+                    {
+                        browserRouteVerified = true;
+                        break;
+                    }
+                    // If IP-check providers are blocked but CS2A itself responds,
+                    // the bridge counter below still proves the browser used this proxy.
+                    if (new Uri(probeUrl).Host.Equals("cs2a.run", StringComparison.OrdinalIgnoreCase))
+                    {
+                        browserRouteVerified = true;
+                        break;
+                    }
                 }
                 catch (TimeoutException) { }
             }
@@ -1825,7 +1835,8 @@ public partial class MainWindow : Window
                 : string.Equals(browserExitIp, directIp, StringComparison.OrdinalIgnoreCase)
                     ? "внешний IP совпал с прямым, но запрос прошёл через прокси-мост"
                     : $"прямой IP {directIp}";
-            _logger.Write("proxy", $"Chromium вышел через внешний IP {browserExitIp} ( {comparison} ); мост передал {routedConnections} соединений. Открываю CS2A.", "ok");
+            var exitIpText = string.IsNullOrWhiteSpace(browserExitIp) ? "внешний IP не удалось прочитать" : $"внешний IP {browserExitIp}";
+            _logger.Write("proxy", $"Chromium подтвердил маршрут через прокси ({exitIpText}; {comparison}); мост передал {routedConnections} соединений. Открываю CS2A.", "ok");
             navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             expectedNavigationHost = "cs2a.run";
             browser.Load("https://cs2a.run");
