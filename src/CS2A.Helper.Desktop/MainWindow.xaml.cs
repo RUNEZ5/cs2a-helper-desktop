@@ -957,7 +957,7 @@ public partial class MainWindow : Window
             : "Проверяю внешний HTTPS-маршрут через прокси…";
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 180 : 30));
             var result = await TestProxyCandidatesAsync(profile.Id, rawInput, timeout.Token);
             var address = ProxyEndpoint.Parse(result.Proxy)?.Address ?? "proxy";
             if (result.Success) ProfileProxyBox.Text = result.Proxy;
