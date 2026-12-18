@@ -50,16 +50,19 @@ public sealed class Cs2aApiClient : IDisposable
         try
         {
             using var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(15));
-            using var response = await client.GetAsync("https://api.ipify.org?format=json", token);
+            using var response = await client.GetAsync("https://cs2a.run/", token);
             stopwatch.Stop();
             return response.IsSuccessStatusCode
-                ? (true, "Прокси отвечает", stopwatch.ElapsedMilliseconds)
-                : (false, $"Прокси вернул HTTP {(int)response.StatusCode}", stopwatch.ElapsedMilliseconds);
+                ? (true, $"HTTPS cs2a.run загружен через прокси · HTTP {(int)response.StatusCode}", stopwatch.ElapsedMilliseconds)
+                : (false, $"HTTPS cs2a.run доступен, но вернул HTTP {(int)response.StatusCode}", stopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or ArgumentException)
         {
             stopwatch.Stop();
-            return (false, ex.Message, stopwatch.ElapsedMilliseconds);
+            var detail = ex is HttpRequestException http && http.InnerException is not null
+                ? $"{http.Message} Причина: {http.InnerException.Message}"
+                : ex.Message;
+            return (false, $"Не удалось проверить HTTPS cs2a.run: {detail}", stopwatch.ElapsedMilliseconds);
         }
     }
 
