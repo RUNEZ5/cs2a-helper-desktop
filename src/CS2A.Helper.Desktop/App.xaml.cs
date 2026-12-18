@@ -14,7 +14,7 @@ public partial class App : System.Windows.Application
             "CS2A Helper", "Chromium");
         Directory.CreateDirectory(chromiumRoot);
 
-        var settings = new CefSettings
+        var settings = new CefSharp.Wpf.CefSettings
         {
             RootCachePath = chromiumRoot,
             PersistSessionCookies = true,
