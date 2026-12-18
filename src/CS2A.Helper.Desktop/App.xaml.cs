@@ -1,6 +1,4 @@
-using CefSharp;
 using System.IO;
-
 using CefSharp;
 
 namespace CS2A.Helper.Desktop;
@@ -24,6 +22,8 @@ public partial class App : System.Windows.Application
             LogFile = Path.Combine(chromiumRoot, "cef.log"),
             LogSeverity = LogSeverity.Warning
         };
+        settings.CefCommandLineArgs.Add("disable-quic", "1");
+        settings.CefCommandLineArgs.Add("force-webrtc-ip-handling-policy", "disable_non_proxied_udp");
 
         if (!Cef.Initialize(settings, performDependencyCheck: true))
             throw new InvalidOperationException("Не удалось запустить встроенный Chromium.");
