@@ -1809,9 +1809,6 @@ public partial class MainWindow : Window
                     if (!bodyResult.Success) continue;
                     browserExitIp = ExtractPublicIp(bodyResult.Result?.ToString());
                     if (string.IsNullOrWhiteSpace(browserExitIp)) continue;
-                    if (!string.IsNullOrWhiteSpace(directIp) &&
-                        string.Equals(browserExitIp, directIp, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException($"Chromium получил прямой IP {browserExitIp}; выбранный прокси не применяется к браузеру.");
                     browserRouteVerified = true;
                     break;
                 }
@@ -1825,7 +1822,9 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Chromium загрузил проверочную страницу, но локальный прокси-мост не получил ни одного внешнего соединения. Прокси не подтверждён.");
             var comparison = string.IsNullOrWhiteSpace(directIp)
                 ? "прямой IP для сравнения получить не удалось"
-                : $"прямой IP {directIp}";
+                : string.Equals(browserExitIp, directIp, StringComparison.OrdinalIgnoreCase)
+                    ? "внешний IP совпал с прямым, но запрос прошёл через прокси-мост"
+                    : $"прямой IP {directIp}";
             _logger.Write("proxy", $"Chromium вышел через внешний IP {browserExitIp} ( {comparison} ); мост передал {routedConnections} соединений. Открываю CS2A.", "ok");
             navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             expectedNavigationHost = "cs2a.run";
