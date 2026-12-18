@@ -841,12 +841,9 @@ public partial class MainWindow : Window
         AccountStore.SetProxy(profile.Id, value);
         _api.InvalidateProfile(profile.Id);
         RefreshAccountsList(profile.Id);
-        var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
-        var endpoint = ProxyEndpoint.Parse(value);
-        const string browserProxyNote = "";
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
             ? $"Прокси удалён для {profile.DisplayName}. Профиль использует прямое соединение."
-            : $"Прокси сохранён для {profile.DisplayName}. API и браузер применят его при следующем запуске сессии.{browserProxyNote}";
+            : $"Прокси сохранён для {profile.DisplayName}. Chromium применит его при следующем открытии профиля.";
         _logger.Write("account", string.IsNullOrWhiteSpace(value)
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
@@ -1608,6 +1605,39 @@ public partial class MainWindow : Window
         TelegramCodesText.Text = $"{DateTime.Now:HH:mm:ss}  ·  {message}";
     }
 
+    private static string? ExtractPublicIp(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.TryGetProperty("ip", out var ip) && ip.ValueKind == JsonValueKind.String)
+                return ip.GetString();
+        }
+        catch (JsonException) { }
+
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var value = line.Trim();
+            if (value.StartsWith("ip=", StringComparison.OrdinalIgnoreCase))
+                value = value[3..].Trim();
+            if (System.Net.IPAddress.TryParse(value, out _)) return value;
+        }
+        return null;
+    }
+
+    private static async Task<string?> GetDirectPublicIpAsync()
+    {
+        try
+        {
+            using var handler = new HttpClientHandler { UseProxy = false, UseCookies = false };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+            var body = await client.GetStringAsync("https://api.ipify.org?format=json");
+            return ExtractPublicIp(body);
+        }
+        catch { return null; }
+    }
+
     private async Task EnsureAuthBrowserAsync()
     {
         var accountId = BrowserProfileId;
@@ -1735,15 +1765,17 @@ public partial class MainWindow : Window
                 _logger.Write("proxy", $"Ошибка Chromium при загрузке {args.FailedUrl}: {args.ErrorText}", "bad");
                 navigation.TrySetResult(false);
             };
-            // Confirm the route from the actual CEF browser, not just from HttpClient.
-            // A proxy can be healthy while a particular destination (including cs2a.run)
-            // is blocked by its provider, so probe independent HTTPS hosts first.
+            // Verify from the real Chromium instance and compare its observed exit IP
+            // with a direct baseline. Merely loading a page would also succeed if CEF
+            // silently ignored the proxy preference and connected directly.
+            var directIp = await GetDirectPublicIpAsync();
             var browserRouteVerified = false;
+            string? browserExitIp = null;
             foreach (var probeUrl in new[]
             {
                 "https://api.ipify.org?format=json",
                 "https://www.cloudflare.com/cdn-cgi/trace",
-                "https://example.com/"
+                "https://ifconfig.me/ip"
             })
             {
                 navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1752,15 +1784,27 @@ public partial class MainWindow : Window
                 browser.Load(probeUrl);
                 try
                 {
-                    browserRouteVerified = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    var loadedProbe = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    if (!loadedProbe) continue;
+                    var bodyResult = await browser.EvaluateScriptAsync("document.body ? document.body.innerText : ''");
+                    if (!bodyResult.Success) continue;
+                    browserExitIp = ExtractPublicIp(bodyResult.Result?.ToString());
+                    if (string.IsNullOrWhiteSpace(browserExitIp)) continue;
+                    if (!string.IsNullOrWhiteSpace(directIp) &&
+                        string.Equals(browserExitIp, directIp, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Chromium получил прямой IP {browserExitIp}; выбранный прокси не применяется к браузеру.");
+                    browserRouteVerified = true;
+                    break;
                 }
-                catch (TimeoutException) { browserRouteVerified = false; }
-                if (browserRouteVerified) break;
+                catch (TimeoutException) { }
             }
             if (!browserRouteVerified)
-                throw new InvalidOperationException("Сам Chromium не смог пройти независимую HTTPS-проверку через прокси. Смотри ошибки Chromium в журнале.");
+                throw new InvalidOperationException("Не удалось подтвердить внешний IP именно из Chromium через прокси. Смотри ошибки Chromium в журнале.");
 
-            _logger.Write("proxy", $"Chromium подтвердил внешний маршрут через прокси ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}). Открываю CS2A.", "ok");
+            var comparison = string.IsNullOrWhiteSpace(directIp)
+                ? "прямой IP для сравнения получить не удалось"
+                : $"прямой IP {directIp}";
+            _logger.Write("proxy", $"Chromium вышел через внешний IP {browserExitIp} ( {comparison} ). Открываю CS2A.", "ok");
             navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             expectedNavigationHost = "cs2a.run";
             browser.Load("https://cs2a.run");
