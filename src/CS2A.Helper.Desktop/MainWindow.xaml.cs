@@ -1071,7 +1071,7 @@ public partial class MainWindow : Window
         LocalSecretStore.Clear("chat-template:" + profileId);
         var browserRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CS2A Helper", "WebView2");
+            "CS2A Helper", "Chromium");
         foreach (var path in new[]
         {
             Path.Combine(browserRoot, profileId),
@@ -1507,7 +1507,7 @@ public partial class MainWindow : Window
             const string bridgeScript = """
                 (() => {
                   const post = value => {
-                    try { window.cs2aPostMessage(String(value)); } catch (_) {}
+                    try { CefSharp.PostMessage(String(value)); } catch (_) {}
                   };
                   window.chrome = window.chrome || {};
                   window.chrome.webview = { postMessage: post };
@@ -1669,7 +1669,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var raw = e.TryGetWebMessageAsString();
+            var raw = e.Message?.ToString() ?? "";
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             var kind = root.TryGetProperty("kind", out var k) ? k.GetString() : "";
@@ -1765,7 +1765,7 @@ public partial class MainWindow : Window
         var template = LocalSecretStore.Load(ChatTemplateSecretKey);
         if (!string.IsNullOrWhiteSpace(template))
         {
-            var status = await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aStatus()");
+            var status = await ExecuteChromiumScriptAsync(SiteBrowser, "window.__cs2aStatus()");
             SpamStateText.Text = "Шаблон сохранён. Для обновления формата отправь вручную сообщение в чате.";
             _logger.Write("spam", $"Состояние шаблона браузера: {status}", "info");
         }
@@ -1779,7 +1779,7 @@ public partial class MainWindow : Window
     private async void SpamStart_Click(object sender, RoutedEventArgs e)
     {
         await EnsureBrowserAsync();
-        if (!_browserReady || SiteBrowser.CoreWebView2 is null) return;
+        if (!_browserReady || _authBrowser?.IsBrowserInitialized != true) return;
         var jwt = CredentialStore.Load();
         if (string.IsNullOrWhiteSpace(jwt))
         {
@@ -1806,8 +1806,8 @@ public partial class MainWindow : Window
 
         try
         {
-            await SiteBrowser.CoreWebView2.ExecuteScriptAsync($"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
-            await SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(true, '');");
+            await ExecuteChromiumScriptAsync(SiteBrowser, $"window.__cs2aImportTpl({JsonSerializer.Serialize(template)});");
+            await ExecuteChromiumScriptAsync(SiteBrowser, "window.__cs2aConfig(true, '');");
             var cts = new CancellationTokenSource();
             _spamCts = cts;
             SetPulse(DashboardPromoPulse, true);
@@ -1835,7 +1835,7 @@ public partial class MainWindow : Window
                 var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _spamPending[requestId] = completion;
                 var script = $"window.__cs2aSend({JsonSerializer.Serialize(message)}, {JsonSerializer.Serialize(jwt)}, {requestId});";
-                await SiteBrowser.CoreWebView2.ExecuteScriptAsync(script);
+                await ExecuteChromiumScriptAsync(SiteBrowser, script);
                 var raw = await completion.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
                 using var result = JsonDocument.Parse(raw);
                 var ok = result.RootElement.TryGetProperty("ok", out var okValue) && okValue.ValueKind == JsonValueKind.True;
@@ -1890,7 +1890,7 @@ public partial class MainWindow : Window
         _spamCts = null;
         cts?.Cancel();
         cts?.Dispose();
-        if (_authBrowser?.CoreWebView2 is not null)
+        if (_authBrowser?.IsBrowserInitialized == true)
             _ = ExecuteChromiumScriptAsync(_authBrowser, "window.__cs2aConfig(false, '');");
         SpamStateText.Text = reason;
         if (cts is not null) _logger.Write("spam", reason, "info");
