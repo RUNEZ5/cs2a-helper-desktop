@@ -88,10 +88,10 @@ public sealed record ProxyEndpoint(
     }
 
     private static bool LooksLikeHost(string value) =>
-        IPAddress.TryParse(value, out _) || value.Equals("localhost", StringComparison.OrdinalIgnoreCase) || value.Contains('.', StringComparison.Ordinal);
+        IPAddress.TryParse(value, out _) || value.Equals("localhost", StringComparison.OrdinalIgnoreCase) || value.Contains('.');
 
     private static string FormatHost(string host) =>
-        host.Contains(':', StringComparison.Ordinal) && !host.StartsWith("[", StringComparison.Ordinal)
+        host.Contains(':') && !host.StartsWith("[", StringComparison.Ordinal)
             ? $"[{host}]"
             : host;
 
