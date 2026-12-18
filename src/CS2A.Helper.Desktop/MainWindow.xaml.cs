@@ -939,7 +939,6 @@ public partial class MainWindow : Window
         {
             try
             {
-                browser.JavascriptMessageReceived -= AuthBrowser_WebMessageReceived;
                 browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
                 if (browser.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(browser);
                 browser.Dispose();
@@ -1523,7 +1522,6 @@ public partial class MainWindow : Window
                 throw new FileNotFoundException("Не найден модуль авторизации браузера.", injectionPath);
             var injectionScript = await File.ReadAllTextAsync(injectionPath);
 
-            browser.JavascriptMessageReceived += AuthBrowser_WebMessageReceived;
             browser.JavascriptMessageReceived += Browser_WebMessageReceived;
             browser.FrameLoadStart += (_, args) =>
             {
@@ -1614,49 +1612,6 @@ public partial class MainWindow : Window
         return JsonSerializer.Serialize(response.Result);
     }
 
-    private async void AuthBrowser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
-    {
-        try
-        {
-            if (_authBrowserProfileId is null || _authBrowserProfileId != BrowserProfileId) return;
-            using var doc = JsonDocument.Parse(e.Message?.ToString() ?? "");
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != "emit" ||
-                !root.TryGetProperty("type", out var type) || type.GetString() != "jwt" ||
-                !root.TryGetProperty("json", out var json)) return;
-            using var payload = JsonDocument.Parse(json.GetString() ?? "{}");
-            var token = payload.RootElement.TryGetProperty("token", out var tokenValue) ? tokenValue.GetString() : "";
-            var username = payload.RootElement.TryGetProperty("username", out var nameValue) ? nameValue.GetString() : "";
-            if (string.IsNullOrWhiteSpace(token) || !token.StartsWith("eyJ", StringComparison.Ordinal)) return;
-
-            if (_pendingProfileId == _authBrowserProfileId)
-            {
-                _pendingRegistrationJwt = token;
-                _pendingRegistrationUsername = username;
-                ProfileProxyStatusText.Text = "Авторизация обнаружена. Проверь аккаунт и нажми «Запомнить регистрацию», чтобы сохранить и активировать профиль.";
-                _logger.Write("account", "Получен JWT для черновика регистрации; активный профиль не изменён.", "ok");
-                return;
-            }
-            var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
-            CredentialStore.SaveForProfile(_authBrowserProfileId, token, username);
-            JwtTokenBox.Clear();
-            RefreshAccountsList();
-            var active = CredentialStore.GetActiveAccount();
-            SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
-                ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
-                : $"Подключён аккаунт {username}. JWT зашифрован локально.");
-            await LinkCurrentAccountAsync("авторизация в отдельном браузере профиля");
-            if (!hadToken)
-            {
-                LoadActiveProfileSettings(migrateDefault: true);
-                ApplyAutomationSettings();
-            }
-            ProfileProxyStatusText.Text = "Авторизация успешна. Данные профиля сохранены локально.";
-            _logger.Write("account", $"Сессия CS2A сохранена для профиля {active?.DisplayName ?? "CS2A"}", "ok");
-        }
-        catch (Exception ex) { _logger.Write("account", $"Ошибка захвата сессии: {ex.Message}", "bad"); }
-    }
-
     private Task EnsureBrowserAsync()
     {
         _browserReady = _authBrowserReady && _authBrowser?.IsBrowserInitialized == true;
@@ -1665,11 +1620,17 @@ public partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
-    private async void Browser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
+    private void Browser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
+    {
+        var raw = e.Message?.ToString() ?? "";
+        Dispatcher.BeginInvoke(new Action(() => _ = HandleBrowserMessageAsync(raw)));
+    }
+
+    private async Task HandleBrowserMessageAsync(string raw)
     {
         try
         {
-            var raw = e.Message?.ToString() ?? "";
+            if (_authBrowserProfileId is null || _authBrowserProfileId != BrowserProfileId) return;
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             var kind = root.TryGetProperty("kind", out var k) ? k.GetString() : "";
@@ -1688,32 +1649,38 @@ public partial class MainWindow : Window
             switch (type)
             {
                 case "jwt":
+                {
                     var token = payload.RootElement.TryGetProperty("token", out var tokenValue) ? tokenValue.GetString() : "";
-                    if (!string.IsNullOrWhiteSpace(token) && token.StartsWith("eyJ", StringComparison.Ordinal))
+                    if (string.IsNullOrWhiteSpace(token) || !token.StartsWith("eyJ", StringComparison.Ordinal)) break;
+                    var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
+
+                    if (_pendingProfileId == _authBrowserProfileId)
                     {
-                        var username = payload.RootElement.TryGetProperty("username", out var usernameValue) ? usernameValue.GetString() : "";
-                        if (_pendingProfileId is not null && _authBrowserProfileId == _pendingProfileId) break;
-                        var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
-                        var activeProfileId = CredentialStore.GetActiveAccount()?.Id;
-                        if (!string.IsNullOrWhiteSpace(activeProfileId))
-                            CredentialStore.SaveForProfile(activeProfileId, token, username);
-                        else
-                            CredentialStore.Save(token, username);
-                        JwtTokenBox.Clear();
-                        RefreshAccountsList();
-                        var active = CredentialStore.GetActiveAccount();
-                        SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
-                            ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
-                            : $"Подключён аккаунт {username}. JWT зашифрован локально.");
-                        await LinkCurrentAccountAsync("авторизация во встроенном браузере");
-                        if (!hadToken)
-                        {
-                            LoadActiveProfileSettings(migrateDefault: true);
-                            ApplyAutomationSettings();
-                        }
-                        _logger.Write("account", "Сайт CS2A передал токен активной сессии", "ok");
+                        _pendingRegistrationJwt = token;
+                        _pendingRegistrationUsername = username;
+                        ProfileProxyStatusText.Text = "Авторизация обнаружена. Проверь аккаунт и нажми «Запомнить регистрацию», чтобы сохранить и активировать профиль.";
+                        _logger.Write("account", "Получен JWT для черновика регистрации; активный профиль не изменён.", "ok");
+                        break;
                     }
+
+                    var hadToken = !string.IsNullOrWhiteSpace(CredentialStore.Load());
+                    CredentialStore.SaveForProfile(_authBrowserProfileId, token, username);
+                    JwtTokenBox.Clear();
+                    RefreshAccountsList();
+                    var active = CredentialStore.GetActiveAccount();
+                    SetAccountStatus("Аккаунт подключён", string.IsNullOrWhiteSpace(username)
+                        ? $"JWT сохранён для профиля {active?.DisplayName ?? "CS2A"}."
+                        : $"Подключён аккаунт {username}. JWT зашифрован локально.");
+                    await LinkCurrentAccountAsync("авторизация в окне Chromium");
+                    if (!hadToken)
+                    {
+                        LoadActiveProfileSettings(migrateDefault: true);
+                        ApplyAutomationSettings();
+                    }
+                    ProfileProxyStatusText.Text = "Авторизация успешна. Данные профиля сохранены локально.";
+                    _logger.Write("account", $"Сессия CS2A сохранена для профиля {active?.DisplayName ?? "CS2A"}", "ok");
                     break;
+                }
                 case "learned":
                     await SaveLearnedTemplateAsync();
                     break;
@@ -1731,7 +1698,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _logger.Write("spam", $"Ошибка обмена с браузером: {ex.Message}", "bad");
+            _logger.Write("spam", $"Ошибка обмена с Chromium: {ex.Message}", "bad");
         }
     }
 
