@@ -65,16 +65,16 @@ public sealed class Cs2aApiClient : IDisposable
         try
         {
             var request = new StringBuilder()
-                .Append($"CONNECT {destinationHost}:{destinationPort} HTTP/1.1\\r\\n")
-                .Append($"Host: {destinationHost}:{destinationPort}\\r\\n")
-                .Append("Proxy-Connection: Keep-Alive\\r\\n");
+                .Append($"CONNECT {destinationHost}:{destinationPort} HTTP/1.1\r\n")
+                .Append($"Host: {destinationHost}:{destinationPort}\r\n")
+                .Append("Proxy-Connection: Keep-Alive\r\n");
             if (endpoint.HasCredentials)
             {
                 var rawCredentials = Encoding.UTF8.GetBytes($"{endpoint.Username ?? ""}:{endpoint.Password ?? ""}");
                 request.Append("Proxy-Authorization: Basic ")
-                    .Append(Convert.ToBase64String(rawCredentials)).Append("\\r\\n");
+                    .Append(Convert.ToBase64String(rawCredentials)).Append("\r\n");
             }
-            request.Append("\\r\\n");
+            request.Append("\r\n");
             var bytes = Encoding.ASCII.GetBytes(request.ToString());
             await stream.WriteAsync(bytes, token);
             await stream.FlushAsync(token);
@@ -93,7 +93,7 @@ public sealed class Cs2aApiClient : IDisposable
             }
 
             var headerText = Encoding.Latin1.GetString(headerBuffer.ToArray());
-            var lines = headerText.Split("\\r\\n", StringSplitOptions.RemoveEmptyEntries);
+            var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
             if (lines.Length == 0) throw new IOException("Прокси вернул пустой ответ на CONNECT.");
             var statusLine = lines[0];
             var details = lines.Skip(1)
