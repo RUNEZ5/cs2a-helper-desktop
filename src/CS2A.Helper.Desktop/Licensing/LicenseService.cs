@@ -9,7 +9,6 @@ namespace CS2A.Helper.Desktop.Licensing;
 
 public sealed record LicenseResult(bool Valid, string Message = "", string Token = "", long? ExpiresAt = null, int? DurationDays = null, bool IsTrial = false, bool NetworkError = false)
 {
-    public bool MultiAccountEnabled => Valid && !IsTrial && (DurationDays is null || DurationDays >= 365);
 }
 
 public static class LicenseService
