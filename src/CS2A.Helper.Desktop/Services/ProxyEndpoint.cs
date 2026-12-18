@@ -21,8 +21,15 @@ public sealed record ProxyEndpoint(
         if (!value.Contains("://", StringComparison.Ordinal))
         {
             var fields = value.Split(':');
-            if (!value.Contains('@') && fields.Length >= 4 &&
-                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) &&
+            if (!value.Contains('@') && fields.Length == 4 &&
+                int.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var port) &&
+                port is >= 1 and <= 65535 && !LooksLikeHost(fields[0]) && LooksLikeHost(fields[2]))
+            {
+                // username:password:host:port
+                value = $"http://{Uri.EscapeDataString(fields[0])}:{Uri.EscapeDataString(fields[1])}@{FormatHost(fields[2])}:{port}";
+            }
+            else if (!value.Contains('@') && fields.Length >= 4 &&
+                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
                 port is >= 1 and <= 65535)
             {
                 // host:port:username:password (password may itself contain colons).
@@ -41,7 +48,7 @@ public sealed record ProxyEndpoint(
                 int.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
                 port is >= 1 and <= 65535)
             {
-                // username:password:host:port
+                // username:password:host:port (hostname may be a short local name).
                 value = $"http://{Uri.EscapeDataString(fields[0])}:{Uri.EscapeDataString(fields[1])}@{FormatHost(fields[2])}:{port}";
             }
             else
@@ -79,6 +86,9 @@ public sealed record ProxyEndpoint(
 
         return new ProxyEndpoint(scheme, uri.Host, uri.Port, username, password);
     }
+
+    private static bool LooksLikeHost(string value) =>
+        IPAddress.TryParse(value, out _) || value.Equals("localhost", StringComparison.OrdinalIgnoreCase) || value.Contains('.', StringComparison.Ordinal);
 
     private static string FormatHost(string host) =>
         host.Contains(':', StringComparison.Ordinal) && !host.StartsWith("[", StringComparison.Ordinal)
