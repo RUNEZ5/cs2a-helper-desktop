@@ -597,8 +597,9 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(proxy)) throw new UriFormatException("Укажи прокси.");
             AccountProxyStatusText.Text = "Проверяю HTTPS cs2a.run через прокси…";
             _logger.Write("proxy", $"Проверка HTTPS cs2a.run через {ProxyEndpoint.Parse(proxy)?.Address}.", "info");
-            var result = await _api.TestProxyAsync(BrowserProfileId!, proxy);
-            AccountProxyStatusText.Text = result.Success ? $"Прокси доступен · {result.ElapsedMs} мс." : $"Проверка не пройдена: {result.Message}";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var result = await _api.TestProxyAsync(BrowserProfileId!, proxy, timeout.Token);
+            AccountProxyStatusText.Text = result.Message;
             _logger.Write("proxy", result.Message + $" · {result.ElapsedMs} мс.", result.Success ? "ok" : "bad");
         }
         catch (Exception ex) { AccountProxyStatusText.Text = ex.Message; }
@@ -874,10 +875,9 @@ public partial class MainWindow : Window
         try
         {
             _logger.Write("proxy", $"Проверка HTTPS cs2a.run через {ProxyEndpoint.Parse(value)?.Address}.", "info");
-            var result = await _api.TestProxyAsync(profile.Id, value);
-            ProfileProxyStatusText.Text = result.Success
-                ? $"Прокси доступен · ответ за {result.ElapsedMs} мс."
-                : $"Проверка не пройдена · {result.Message} · {result.ElapsedMs} мс.";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var result = await _api.TestProxyAsync(profile.Id, value, timeout.Token);
+            ProfileProxyStatusText.Text = result.Message;
             _logger.Write("proxy", result.Message + $" · {result.ElapsedMs} мс.", result.Success ? "ok" : "bad");
             _logger.Write("account", ProfileProxyStatusText.Text, result.Success ? "ok" : "warning");
         }
