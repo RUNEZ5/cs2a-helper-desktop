@@ -10,7 +10,7 @@ public sealed record ProxyEndpoint(
     string Scheme, string Host, int Port, string? Username, string? Password)
 {
     public bool IsSocks => Scheme is "socks4" or "socks4a" or "socks5";
-    public bool HasCredentials => !string.IsNullOrEmpty(Username);
+    public bool HasCredentials => Username is not null || Password is not null;
     public string Address => $"{Scheme}://{Host}:{Port}";
 
     public static ProxyEndpoint? Parse(string? input)
@@ -24,7 +24,17 @@ public sealed record ProxyEndpoint(
             var fields = value.Split(':');
             if (!value.Contains('@') && fields.Length == 4 &&
                 int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            {
+                // host:port:username:password (empty username is allowed for password-only providers).
                 value = $"http://{Uri.EscapeDataString(fields[2])}:{Uri.EscapeDataString(fields[3])}@{fields[0]}:{fields[1]}";
+            }
+            else if (!value.Contains('@') && fields.Length == 3 &&
+                int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            {
+                // Common single-token provider format: host:port:username.
+                // Password-only credentials can be entered unambiguously as host:port::password.
+                value = $"http://{Uri.EscapeDataString(fields[2])}:@{fields[0]}:{fields[1]}";
+            }
             else
                 value = "http://" + value;
         }

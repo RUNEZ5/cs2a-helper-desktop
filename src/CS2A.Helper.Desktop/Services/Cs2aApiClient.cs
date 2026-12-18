@@ -49,7 +49,12 @@ public sealed class Cs2aApiClient : IDisposable
         var stopwatch = Stopwatch.StartNew();
         try
         {
+            var endpoint = ProxyEndpoint.Parse(proxyUrl)
+                ?? throw new UriFormatException("Не удалось распознать адрес прокси.");
             using var client = CreateClient(proxyUrl, TimeSpan.FromSeconds(15));
+            var authInfo = endpoint.HasCredentials
+                ? "учётные данные распознаны"
+                : "учётные данные не указаны";
 
             // First test the proxy itself against a neutral HTTPS endpoint. Then test
             // CS2A separately, so a provider-side 502 for one destination is not
@@ -58,7 +63,7 @@ public sealed class Cs2aApiClient : IDisposable
             if (!connectivity.IsSuccessStatusCode)
             {
                 stopwatch.Stop();
-                return (false, $"Прокси подключился, но проверочный HTTPS-сервис вернул HTTP {(int)connectivity.StatusCode}.", stopwatch.ElapsedMilliseconds);
+                return (false, $"Прокси ответил, но проверочный HTTPS-сервис вернул HTTP {(int)connectivity.StatusCode}; {authInfo}.", stopwatch.ElapsedMilliseconds);
             }
 
             var publicIp = (await connectivity.Content.ReadAsStringAsync(token)).Trim();
@@ -67,14 +72,14 @@ public sealed class Cs2aApiClient : IDisposable
                 using var cs2a = await client.GetAsync("https://cs2a.run/", token);
                 stopwatch.Stop();
                 if (cs2a.IsSuccessStatusCode)
-                    return (true, $"Прокси работает · внешний IP {publicIp} · cs2a.run доступен (HTTP {(int)cs2a.StatusCode}).", stopwatch.ElapsedMilliseconds);
+                    return (true, $"Прокси работает · {authInfo} · внешний IP {publicIp} · cs2a.run доступен (HTTP {(int)cs2a.StatusCode}).", stopwatch.ElapsedMilliseconds);
 
-                return (false, $"Прокси работает (внешний IP {publicIp}), но cs2a.run вернул HTTP {(int)cs2a.StatusCode}. Это ограничение/ошибка маршрута до сайта у прокси-провайдера, а не истечение срока прокси.", stopwatch.ElapsedMilliseconds);
+                return (false, $"Прокси работает ({authInfo}, внешний IP {publicIp}), но cs2a.run вернул HTTP {(int)cs2a.StatusCode}. Это ограничение/ошибка маршрута до сайта у прокси-провайдера, а не истечение срока прокси.", stopwatch.ElapsedMilliseconds);
             }
             catch (HttpRequestException ex)
             {
                 stopwatch.Stop();
-                return (false, $"Прокси работает (внешний IP {publicIp}), но HTTPS-туннель к cs2a.run отклонён: {ex.Message}. Вероятно, прокси-провайдер блокирует этот домен или не может построить маршрут до него.", stopwatch.ElapsedMilliseconds);
+                return (false, $"Прокси работает ({authInfo}, внешний IP {publicIp}), но HTTPS-туннель к cs2a.run отклонён: {ex.Message}. Вероятно, прокси-провайдер блокирует этот домен или не может построить маршрут до него.", stopwatch.ElapsedMilliseconds);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or ArgumentException)
