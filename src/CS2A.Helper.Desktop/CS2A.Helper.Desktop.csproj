@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -14,13 +13,8 @@
     <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Some HTTP proxy providers reject CONNECT unless Basic credentials are sent
-         on the very first request and do not issue a 407 challenge. -->
-    <RuntimeHostConfigurationOption Include="System.Net.Http.SocketsHttpHandler.ProxyPreAuthenticate" Value="true" />
-  </ItemGroup>
-  <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
-    <PackageReference Include="CefSharp.Wpf.NETCore" Version="158.0.70" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="tdlib.native.win-x64" Version="1.8.69" />
   </ItemGroup>
   <ItemGroup>
