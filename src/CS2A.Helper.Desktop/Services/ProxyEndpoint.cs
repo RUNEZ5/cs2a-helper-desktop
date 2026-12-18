@@ -99,15 +99,39 @@ public sealed record ProxyEndpoint(
                 candidate = candidate[(metadataSeparator + 2)..].Trim();
             candidate = candidate.Trim('"');
             if (candidate.Length == 0) continue;
+
             try
             {
-                if (Parse(candidate) is not null &&
-                    !candidates.Contains(candidate, StringComparer.OrdinalIgnoreCase))
-                    candidates.Add(candidate);
+                var parsed = Parse(candidate);
+                if (parsed is null) continue;
+                AddCandidate(FormatProxyUri(parsed));
+
+                // A scheme-less IP:port is ambiguous. Free proxy lists commonly publish
+                // SOCKS5 endpoints as bare host:port, while the legacy parser assumed HTTP.
+                // Probe HTTP, HTTPS-proxy and SOCKS5 instead of silently choosing HTTP.
+                if (!candidate.Contains("://", StringComparison.Ordinal))
+                {
+                    AddCandidate(FormatProxyUri(parsed with { Scheme = "https" }));
+                    AddCandidate(FormatProxyUri(parsed with { Scheme = "socks5" }));
+                }
             }
             catch (FormatException) { }
+
+            void AddCandidate(string value)
+            {
+                if (!candidates.Contains(value, StringComparer.OrdinalIgnoreCase))
+                    candidates.Add(value);
+            }
         }
         return candidates;
+    }
+
+    private static string FormatProxyUri(ProxyEndpoint endpoint)
+    {
+        var credentials = endpoint.HasCredentials
+            ? $"{Uri.EscapeDataString(endpoint.Username ?? "")}:{Uri.EscapeDataString(endpoint.Password ?? "")}@"
+            : "";
+        return $"{endpoint.Scheme}://{credentials}{FormatHost(endpoint.Host)}:{endpoint.Port}";
     }
 
     private static bool LooksLikeHost(string value) =>

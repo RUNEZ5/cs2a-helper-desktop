@@ -116,6 +116,7 @@ public sealed class Cs2aApiClient : IDisposable
     public async Task<(bool Success, string Message, long ElapsedMs)> TestProxyAsync(
         string profileId, string proxyUrl, CancellationToken token = default)
     {
+        _ = profileId; // Browser proxy is profile-scoped; the diagnostic bridge is temporary.
         var stopwatch = Stopwatch.StartNew();
         long tcpPing = -1;
         try
@@ -123,20 +124,58 @@ public sealed class Cs2aApiClient : IDisposable
             var endpoint = ProxyEndpoint.Parse(proxyUrl)
                 ?? throw new UriFormatException("Не удалось распознать адрес прокси.");
 
-            // Measure the upstream endpoint, then verify the same loopback bridge used by Chromium.
+            // This is the same local HTTP bridge used by Chromium. Do not couple proxy
+            // availability to cs2a.run: public proxies often block individual domains.
             tcpPing = await ProxyEndpoint.MeasureTcpPingAsync(endpoint, token);
             await using var bridge = await LocalProxyBridge.StartAsync(endpoint);
             using var handler = new HttpClientHandler
             {
                 UseProxy = true,
-                Proxy = new WebProxy(bridge.Address)
+                Proxy = new WebProxy(bridge.Address),
+                UseCookies = false,
+                AllowAutoRedirect = true
             };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
-            using var response = await client.GetAsync("https://cs2a.run/", token);
-            stopwatch.Stop();
 
-            return (true,
-                $"Прокси работает через браузерный маршрут · TCP ping {tcpPing} мс · HTTPS cs2a.run · HTTP {(int)response.StatusCode}.",
+            var targets = new[]
+            {
+                "https://api.ipify.org?format=json",
+                "https://www.cloudflare.com/cdn-cgi/trace",
+                "https://example.com/",
+                "https://cs2a.run/"
+            };
+            var failures = new List<string>();
+            foreach (var target in targets)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    using var client = new HttpClient(handler, disposeHandler: false)
+                    {
+                        Timeout = TimeSpan.FromSeconds(6)
+                    };
+                    using var response = await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, token);
+                    var body = await response.Content.ReadAsStringAsync(token);
+                    var externalIp = TryExtractExternalIp(body);
+                    stopwatch.Stop();
+
+                    var ipText = string.IsNullOrWhiteSpace(externalIp) ? "" : $" · внешний IP {externalIp}";
+                    return (true,
+                        $"Прокси и браузерный HTTP(S)-маршрут доступны · TCP ping {tcpPing} мс · {new Uri(target).Host} · HTTP {(int)response.StatusCode}{ipText}.",
+                        stopwatch.ElapsedMilliseconds);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or
+                                           IOException or SocketException or AuthenticationException)
+                {
+                    if (ex is OperationCanceledException && token.IsCancellationRequested) throw;
+                    failures.Add($"{new Uri(target).Host}: {ex.Message}");
+                }
+            }
+
+            stopwatch.Stop();
+            var pingText = tcpPing >= 0 ? $"TCP до прокси {tcpPing} мс, но " : "";
+            return (false,
+                $"{pingText}ни один независимый HTTPS-проверочный адрес не ответил через прокси. " +
+                string.Join(" | ", failures.Take(3)),
                 stopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or UriFormatException or
@@ -149,8 +188,27 @@ public sealed class Cs2aApiClient : IDisposable
                     ? "истекло время ожидания ответа от прокси."
                     : ex.Message;
             var ping = tcpPing >= 0 ? $"TCP ping: {tcpPing} мс. " : "";
-            return (false, $"{ping}Проверка браузерного маршрута не пройдена: {detail}", stopwatch.ElapsedMilliseconds);
+            return (false, $"{ping}Проверка прокси-маршрута не пройдена: {detail}", stopwatch.ElapsedMilliseconds);
         }
+    }
+
+    private static string? TryExtractExternalIp(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.TryGetProperty("ip", out var ip) &&
+                ip.ValueKind == JsonValueKind.String)
+                return ip.GetString();
+        }
+        catch (JsonException) { }
+
+        foreach (var line in body.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith("ip=", StringComparison.OrdinalIgnoreCase))
+                return line[3..].Trim();
+        }
+        return null;
     }
 
     public void InvalidateProfile(string profileId)

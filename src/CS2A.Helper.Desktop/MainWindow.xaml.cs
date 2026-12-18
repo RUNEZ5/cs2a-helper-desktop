@@ -58,6 +58,14 @@ public partial class MainWindow : Window
     private ChromiumWebBrowser? _authBrowser;
     private RequestContext? _authBrowserRequestContext;
     private LocalProxyBridge? _authBrowserProxyBridge;
+    private readonly Dictionary<string, BrowserProfileSession> _browserSessions = new(StringComparer.Ordinal);
+    private sealed record BrowserProfileSession(
+        string ProfileId,
+        ChromiumWebBrowser Browser,
+        RequestContext RequestContext,
+        LocalProxyBridge ProxyBridge,
+        Window Window,
+        Grid Host);
     private Window? _authBrowserWindow;
     private Grid? _authBrowserWindowHost;
     private bool _allowAuthBrowserWindowClose;
@@ -594,14 +602,14 @@ public partial class MainWindow : Window
         if (candidates.Count == 0)
             throw new UriFormatException("Не найдено ни одного прокси в поддерживаемом формате.");
 
-        using var limit = new SemaphoreSlim(3, 3);
+        using var limit = new SemaphoreSlim(6, 6);
         var results = await Task.WhenAll(candidates.Select(async candidate =>
         {
             await limit.WaitAsync(token);
             try
             {
                 using var candidateTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                candidateTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+                candidateTimeout.CancelAfter(TimeSpan.FromSeconds(28));
                 var result = await _api.TestProxyAsync(profileId, candidate, candidateTimeout.Token);
                 return (Proxy: candidate, Success: result.Success, Message: result.Message, ElapsedMs: result.ElapsedMs);
             }
@@ -644,8 +652,8 @@ public partial class MainWindow : Window
             if (candidates.Count == 0) throw new UriFormatException("Укажи один прокси или список строк.");
             AccountProxyStatusText.Text = candidates.Count > 1
                 ? $"Проверяю список: {candidates.Count} прокси…"
-                : "Проверяю HTTPS cs2a.run через прокси…";
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
+                : "Проверяю внешний HTTPS-маршрут через прокси…";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 180 : 30));
             var result = await TestProxyCandidatesAsync(BrowserProfileId!, rawInput, timeout.Token);
             if (result.Success)
             {
@@ -671,7 +679,26 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(proxy)) { ProfileProxyStatusText.Text = "Сначала введи прокси. Браузер без прокси не запускается."; return; }
         try
         {
-            _ = ProxyEndpoint.Parse(proxy);
+            var parsedCandidates = ProxyEndpoint.ParseCandidates(proxy);
+            if (parsedCandidates.Count == 0)
+                throw new UriFormatException("Не найдено ни одного прокси в поддерживаемом формате.");
+            if (parsedCandidates.Count > 1 || !proxy.Contains("://", StringComparison.Ordinal))
+            {
+                ProfileProxyStatusText.Text = "Определяю тип прокси и проверяю HTTP, HTTPS и SOCKS5…";
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+                var detected = await TestProxyCandidatesAsync(profileId, proxy, timeout.Token);
+                if (!detected.Success)
+                    throw new InvalidOperationException($"Не удалось определить рабочий протокол прокси. {detected.Message}");
+                proxy = detected.Proxy;
+                ProfileProxyBox.Text = proxy;
+            }
+            else
+            {
+                proxy = parsedCandidates[0];
+            }
+            var previousProxy = AccountStore.GetProxy(profileId);
+            if (!string.Equals(previousProxy ?? "", proxy, StringComparison.Ordinal))
+                DisposeBrowserSession(profileId);
             if (!AccountStore.SetProxy(profileId, proxy)) throw new InvalidOperationException("Профиль не найден.");
             _api.InvalidateProfile(profileId);
             ProfileProxyStatusText.Text = "Прокси сохранён. Запускаю изолированный браузер…";
@@ -746,7 +773,8 @@ public partial class MainWindow : Window
         StopAccountBoundAutomation();
         var activeProfile = CredentialStore.GetActiveAccount();
         if (activeProfile is not null) _api.InvalidateProfile(activeProfile.Id);
-        ResetBrowserForAccount();
+        if (activeProfile is not null) DisposeBrowserSession(activeProfile.Id);
+        else ResetBrowserForAccount();
         CredentialStore.Clear();
         if (activeProfile is not null) DeleteProfileLocalData(activeProfile.Id);
         var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
@@ -832,17 +860,13 @@ public partial class MainWindow : Window
         AccountStore.SetProxy(profile.Id, value);
         _api.InvalidateProfile(profile.Id);
         RefreshAccountsList(profile.Id);
-        var isActiveProfile = CredentialStore.GetActiveAccount()?.Id == profile.Id;
-        if (isActiveProfile) ResetBrowserForAccount();
-        var endpoint = ProxyEndpoint.Parse(value);
-        const string browserProxyNote = "";
         ProfileProxyStatusText.Text = string.IsNullOrWhiteSpace(value)
             ? $"Прокси удалён для {profile.DisplayName}. Профиль использует прямое соединение."
-            : $"Прокси сохранён для {profile.DisplayName}. API и браузер применят его при следующем запуске сессии.{browserProxyNote}";
+            : $"Прокси сохранён для {profile.DisplayName}. Chromium применит его при следующем открытии профиля.";
         _logger.Write("account", string.IsNullOrWhiteSpace(value)
             ? $"Прокси отключён для {profile.DisplayName}"
             : $"Прокси обновлён для {profile.DisplayName}", "ok");
-        if (isActiveProfile || _pendingProfileId == profile.Id) ResetAuthBrowserForAccount();
+        DisposeBrowserSession(profile.Id);
     }
 
     private static Uri? ParseReferralUri(string value)
@@ -930,10 +954,10 @@ public partial class MainWindow : Window
 
         ProfileProxyStatusText.Text = candidates.Count > 1
             ? $"Проверяю список: {candidates.Count} прокси…"
-            : "Проверяю HTTPS cs2a.run через прокси…";
+            : "Проверяю внешний HTTPS-маршрут через прокси…";
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 180 : 30));
             var result = await TestProxyCandidatesAsync(profile.Id, rawInput, timeout.Token);
             var address = ProxyEndpoint.Parse(result.Proxy)?.Address ?? "proxy";
             if (result.Success) ProfileProxyBox.Text = result.Proxy;
@@ -969,49 +993,132 @@ public partial class MainWindow : Window
 
     private void ResetBrowserForAccount()
     {
-        ResetAuthBrowserForAccount();
+        DetachAuthBrowserForAccount();
         _browserNavigation?.TrySetCanceled();
         _browserNavigation = null;
     }
 
-    private void ResetAuthBrowserForAccount()
+    // Switching accounts detaches the active window but keeps its Chromium context,
+    // cookies, cache and upstream proxy alive for the next time that profile is selected.
+    private void DetachAuthBrowserForAccount()
     {
         _authBrowserReady = false;
         _browserReady = false;
-        _authBrowserProfileId = null;
-
         if (_authBrowserWindow is not null)
         {
-            _allowAuthBrowserWindowClose = true;
-            try { _authBrowserWindow.Close(); }
-            catch (Exception ex) { _logger.Write("proxy", $"Не удалось закрыть окно Chromium: {ex.Message}", "warning"); }
-            finally
-            {
-                _allowAuthBrowserWindowClose = false;
-                _authBrowserWindow = null;
-                _authBrowserWindowHost = null;
-            }
+            try { _authBrowserWindow.Hide(); } catch { }
         }
-
-        var browser = _authBrowser;
         _authBrowser = null;
-        if (browser is not null)
+        _authBrowserRequestContext = null;
+        _authBrowserProxyBridge = null;
+        _authBrowserWindow = null;
+        _authBrowserWindowHost = null;
+        _authBrowserProfileId = null;
+    }
+
+    private void DisposeBrowserSession(string profileId)
+    {
+        if (_authBrowserProfileId == profileId)
         {
+            ResetAuthBrowserForAccount();
+            return;
+        }
+        if (!_browserSessions.Remove(profileId, out var session)) return;
+
+        _allowAuthBrowserWindowClose = true;
+        try { session.Window.Close(); } catch { }
+        finally { _allowAuthBrowserWindowClose = false; }
+        try
+        {
+            session.Browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+            if (session.Browser.Parent is System.Windows.Controls.Panel parent)
+                parent.Children.Remove(session.Browser);
+            session.Browser.Dispose();
+        }
+        catch (Exception ex) { _logger.Write("account", $"Не удалось закрыть Chromium профиля: {ex.Message}", "warning"); }
+        try { session.RequestContext.Dispose(); } catch { }
+        _ = session.ProxyBridge.DisposeAsync();
+    }
+
+    private void ResetAuthBrowserForAccount()
+    {
+        var profileId = _authBrowserProfileId;
+        if (!string.IsNullOrWhiteSpace(profileId) && _browserSessions.Remove(profileId, out var session))
+        {
+            _allowAuthBrowserWindowClose = true;
+            try { session.Window.Close(); } catch { }
+            finally { _allowAuthBrowserWindowClose = false; }
             try
             {
-                browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
-                if (browser.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(browser);
-                browser.Dispose();
+                session.Browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+                if (session.Browser.Parent is System.Windows.Controls.Panel parent)
+                    parent.Children.Remove(session.Browser);
+                session.Browser.Dispose();
             }
             catch (Exception ex) { _logger.Write("account", $"Не удалось закрыть Chromium: {ex.Message}", "warning"); }
+            try { session.RequestContext.Dispose(); } catch { }
+            _ = session.ProxyBridge.DisposeAsync();
+        }
+        else
+        {
+            // Covers a partially-created session that failed before it was registered.
+            if (_authBrowserWindow is not null)
+            {
+                _allowAuthBrowserWindowClose = true;
+                try { _authBrowserWindow.Close(); } catch { }
+                finally { _allowAuthBrowserWindowClose = false; }
+            }
+            try { _authBrowser?.Dispose(); } catch { }
+            try { _authBrowserRequestContext?.Dispose(); } catch { }
+            if (_authBrowserProxyBridge is not null) _ = _authBrowserProxyBridge.DisposeAsync();
         }
 
-        try { _authBrowserRequestContext?.Dispose(); } catch { }
+        _authBrowserReady = false;
+        _browserReady = false;
+        _authBrowser = null;
         _authBrowserRequestContext = null;
-
-        var bridge = _authBrowserProxyBridge;
         _authBrowserProxyBridge = null;
-        if (bridge is not null) _ = bridge.DisposeAsync();
+        _authBrowserWindow = null;
+        _authBrowserWindowHost = null;
+        _authBrowserProfileId = null;
+    }
+
+    private void DisposeAllBrowserSessions()
+    {
+        foreach (var profileId in _browserSessions.Keys.ToArray())
+        {
+            if (_authBrowserProfileId == profileId) ResetAuthBrowserForAccount();
+            else if (_browserSessions.Remove(profileId, out var session))
+            {
+                _allowAuthBrowserWindowClose = true;
+                try { session.Window.Close(); } catch { }
+                finally { _allowAuthBrowserWindowClose = false; }
+                try
+                {
+                    session.Browser.JavascriptMessageReceived -= Browser_WebMessageReceived;
+                    if (session.Browser.Parent is System.Windows.Controls.Panel parent)
+                        parent.Children.Remove(session.Browser);
+                    session.Browser.Dispose();
+                }
+                catch { }
+                try { session.RequestContext.Dispose(); } catch { }
+                _ = session.ProxyBridge.DisposeAsync();
+            }
+        }
+        if (_authBrowser is not null) ResetAuthBrowserForAccount();
+    }
+
+    private void ActivateBrowserSession(BrowserProfileSession session)
+    {
+        _authBrowser = session.Browser;
+        _authBrowserRequestContext = session.RequestContext;
+        _authBrowserProxyBridge = session.ProxyBridge;
+        _authBrowserWindow = session.Window;
+        _authBrowserWindowHost = session.Host;
+        _authBrowserProfileId = session.ProfileId;
+        _authBrowserReady = session.Browser.IsBrowserInitialized;
+        _browserReady = _authBrowserReady;
+        ShowAuthBrowserWindow();
     }
 
     private void AccountAdd_Click(object sender, RoutedEventArgs e)
@@ -1024,7 +1131,7 @@ public partial class MainWindow : Window
         if (_pendingProfileId is not null) { MessageBox.Show(this, "Сначала заверши текущую регистрацию кнопкой «Запомнить регистрацию».", "Регистрация профиля", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         var draft = AccountStore.CreatePendingAccount();
         _pendingProfileId = draft.Id; _pendingRegistrationJwt = null; _pendingRegistrationUsername = null;
-        ResetAuthBrowserForAccount(); RefreshAccountsList(draft.Id); LoadActiveProfileProxy();
+        DetachAuthBrowserForAccount(); RefreshAccountsList(draft.Id); LoadActiveProfileProxy();
         ProfileProxyStatusText.Text = "Черновик создан. Введи прокси, сохрани его, затем нажми «Открыть браузер с прокси».";
         SetAccountStatus("Регистрация профиля", "Текущий активный аккаунт не изменён до сохранения регистрации.");
         _logger.Write("account", "Создан черновик регистрации без переключения активного аккаунта.", "info"); ShowPage("Accounts");
@@ -1050,12 +1157,13 @@ public partial class MainWindow : Window
             if (!MultiAccountEnabled && !string.IsNullOrWhiteSpace(_replacedProfileId) && _replacedProfileId != profileId)
             {
                 var replaced = _replacedProfileId;
+                DisposeBrowserSession(replaced);
                 AccountStore.Remove(replaced);
                 DeleteProfileLocalData(replaced);
                 _api.InvalidateProfile(replaced);
             }
             _replacedProfileId = null;
-            ResetAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
+            DetachAuthBrowserForAccount(); LoadActiveProfileSettings(); LoadProtectedFields(); RefreshAccountsList(profileId);
             await LinkCurrentAccountAsync("сохранение новой регистрации");
             SetAccountStatus("Профиль активирован", $"Регистрация сохранена: {saved.DisplayName}. Прокси и авторизация закреплены за профилем.");
             ProfileProxyStatusText.Text = "Регистрация сохранена. Этот профиль теперь активен; браузер открывается только вручную.";
@@ -1151,10 +1259,8 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
         if (removingActive)
-        {
             StopAccountBoundAutomation();
-            ResetBrowserForAccount();
-        }
+        DisposeBrowserSession(selected.Id);
         AccountStore.Remove(selected.Id);
         DeleteProfileLocalData(selected.Id);
         _api.InvalidateProfile(selected.Id);
@@ -1518,6 +1624,39 @@ public partial class MainWindow : Window
         TelegramCodesText.Text = $"{DateTime.Now:HH:mm:ss}  ·  {message}";
     }
 
+    private static string? ExtractPublicIp(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.TryGetProperty("ip", out var ip) && ip.ValueKind == JsonValueKind.String)
+                return ip.GetString();
+        }
+        catch (JsonException) { }
+
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var value = line.Trim();
+            if (value.StartsWith("ip=", StringComparison.OrdinalIgnoreCase))
+                value = value[3..].Trim();
+            if (System.Net.IPAddress.TryParse(value, out _)) return value;
+        }
+        return null;
+    }
+
+    private static async Task<string?> GetDirectPublicIpAsync()
+    {
+        try
+        {
+            using var handler = new HttpClientHandler { UseProxy = false, UseCookies = false };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+            var body = await client.GetStringAsync("https://api.ipify.org?format=json");
+            return ExtractPublicIp(body);
+        }
+        catch { return null; }
+    }
+
     private async Task EnsureAuthBrowserAsync()
     {
         var accountId = BrowserProfileId;
@@ -1531,7 +1670,14 @@ public partial class MainWindow : Window
             ShowAuthBrowserWindow();
             return;
         }
-        if (_authBrowser is not null) ResetAuthBrowserForAccount();
+        if (_browserSessions.TryGetValue(accountId, out var existingSession))
+        {
+            if (_authBrowser is not null) DetachAuthBrowserForAccount();
+            ActivateBrowserSession(existingSession);
+            ProfileProxyStatusText.Text = "Открыта сохранённая изолированная Chromium-сессия этого профиля.";
+            return;
+        }
+        if (_authBrowser is not null) DetachAuthBrowserForAccount();
 
         try
         {
@@ -1584,10 +1730,14 @@ public partial class MainWindow : Window
             var preferenceResult = await Cef.UIThreadTaskFactory.StartNew(() =>
             {
                 var accepted = _authBrowserRequestContext.SetPreference("proxy", proxyPreferences, out var error);
-                return (Accepted: accepted, Error: error);
+                var webrtcAccepted = _authBrowserRequestContext.SetPreference(
+                    "webrtc.ip_handling_policy", "disable_non_proxied_udp", out var webrtcError);
+                return (Accepted: accepted, Error: error, WebRtcAccepted: webrtcAccepted, WebRtcError: webrtcError);
             });
             if (!preferenceResult.Accepted)
                 throw new InvalidOperationException($"Chromium не принял настройки прокси: {preferenceResult.Error}");
+            if (!preferenceResult.WebRtcAccepted)
+                _logger.Write("proxy", $"Chromium не принял ограничение WebRTC UDP: {preferenceResult.WebRtcError}", "warning");
 
             const string bridgeScript = """
                 (() => {
@@ -1617,29 +1767,88 @@ public partial class MainWindow : Window
                 args.Frame.ExecuteJavaScriptAsync(injectionScript);
             };
             var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var expectedNavigationHost = "";
             browser.FrameLoadEnd += (_, args) =>
             {
-                if (!args.Frame.IsMain) return;
+                if (!args.Frame.IsMain ||
+                    !Uri.TryCreate(args.Frame.Url, UriKind.Absolute, out var loadedUri) ||
+                    !loadedUri.Host.Equals(expectedNavigationHost, StringComparison.OrdinalIgnoreCase)) return;
                 _logger.Write("proxy", $"Chromium загрузил страницу · HTTP {args.HttpStatusCode} · {args.Frame.Url}", "ok");
-                navigation.TrySetResult(true);
+                navigation.TrySetResult(args.HttpStatusCode > 0);
             };
             browser.LoadError += (_, args) =>
             {
-                if (!args.Frame.IsMain) return;
+                if (!args.Frame.IsMain ||
+                    !Uri.TryCreate(args.FailedUrl, UriKind.Absolute, out var failedUri) ||
+                    !failedUri.Host.Equals(expectedNavigationHost, StringComparison.OrdinalIgnoreCase)) return;
                 _logger.Write("proxy", $"Ошибка Chromium при загрузке {args.FailedUrl}: {args.ErrorText}", "bad");
                 navigation.TrySetResult(false);
             };
-            // Chromium process failures are reported through LoadError and the CEF log.
+            // Verify from the real Chromium instance and compare its observed exit IP
+            // with a direct baseline. Merely loading a page would also succeed if CEF
+            // silently ignored the proxy preference and connected directly.
+            var directIp = await GetDirectPublicIpAsync();
+            var browserRouteVerified = false;
+            string? browserExitIp = null;
+            foreach (var probeUrl in new[]
+            {
+                "https://api.ipify.org?format=json",
+                "https://www.cloudflare.com/cdn-cgi/trace",
+                "https://ifconfig.me/ip",
+                "https://cs2a.run/"
+            })
+            {
+                navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                expectedNavigationHost = new Uri(probeUrl).Host;
+                _logger.Write("proxy", $"Проверяю Chromium-маршрут: {expectedNavigationHost}", "info");
+                browser.Load(probeUrl);
+                try
+                {
+                    var loadedProbe = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    if (!loadedProbe) continue;
+                    var bodyResult = await browser.EvaluateScriptAsync("document.body ? document.body.innerText : ''");
+                    if (bodyResult.Success)
+                        browserExitIp = ExtractPublicIp(bodyResult.Result?.ToString());
+                    if (!string.IsNullOrWhiteSpace(browserExitIp))
+                    {
+                        browserRouteVerified = true;
+                        break;
+                    }
+                    // If IP-check providers are blocked but CS2A itself responds,
+                    // the bridge counter below still proves the browser used this proxy.
+                    if (new Uri(probeUrl).Host.Equals("cs2a.run", StringComparison.OrdinalIgnoreCase))
+                    {
+                        browserRouteVerified = true;
+                        break;
+                    }
+                }
+                catch (TimeoutException) { }
+            }
+            if (!browserRouteVerified)
+                throw new InvalidOperationException("Не удалось подтвердить внешний IP именно из Chromium через прокси. Смотри ошибки Chromium в журнале.");
 
-            _logger.Write("proxy", $"Открываю cs2a.run через локальный прокси-мост ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}).", "info");
+            var routedConnections = _authBrowserProxyBridge?.RoutedConnections ?? 0;
+            if (routedConnections == 0)
+                throw new InvalidOperationException("Chromium загрузил проверочную страницу, но локальный прокси-мост не получил ни одного внешнего соединения. Прокси не подтверждён.");
+            var comparison = string.IsNullOrWhiteSpace(directIp)
+                ? "прямой IP для сравнения получить не удалось"
+                : string.Equals(browserExitIp, directIp, StringComparison.OrdinalIgnoreCase)
+                    ? "внешний IP совпал с прямым, но запрос прошёл через прокси-мост"
+                    : $"прямой IP {directIp}";
+            var exitIpText = string.IsNullOrWhiteSpace(browserExitIp) ? "внешний IP не удалось прочитать" : $"внешний IP {browserExitIp}";
+            _logger.Write("proxy", $"Chromium подтвердил маршрут через прокси ({exitIpText}; {comparison}); мост передал {routedConnections} соединений. Открываю CS2A.", "ok");
+            navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            expectedNavigationHost = "cs2a.run";
             browser.Load("https://cs2a.run");
             var loaded = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
             if (!loaded)
-                throw new InvalidOperationException("Chromium не смог загрузить cs2a.run. Подробности есть в журнале прокси.");
+                throw new InvalidOperationException("Прокси работает в Chromium, но cs2a.run недоступен через этот прокси. Это ограничение маршрута/сайта, а не ошибка проверки самого прокси.");
 
             if (!ReferenceEquals(_authBrowser, browser) || BrowserProfileId != accountId) return;
             _authBrowserReady = true;
             _browserReady = true;
+            _browserSessions[accountId] = new BrowserProfileSession(
+                accountId, browser, _authBrowserRequestContext, _authBrowserProxyBridge, _authBrowserWindow!, _authBrowserWindowHost!);
             ProfileProxyStatusText.Text = "Chromium открыт через прокси. Выполни вход, затем нажми «Запомнить регистрацию».";
         }
         catch (Exception ex)
@@ -1707,6 +1916,8 @@ public partial class MainWindow : Window
 
     private void Browser_WebMessageReceived(object? sender, JavascriptMessageReceivedEventArgs e)
     {
+        // Hidden profile windows must never write credentials into the currently selected profile.
+        if (sender is not ChromiumWebBrowser browser || !ReferenceEquals(browser, _authBrowser)) return;
         var raw = e.Message?.ToString() ?? "";
         Dispatcher.BeginInvoke(new Action(() => _ = HandleBrowserMessageAsync(raw)));
     }
@@ -2136,7 +2347,7 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         StopSpamLoop("Приложение закрывается");
-        ResetAuthBrowserForAccount();
+        DisposeAllBrowserSessions();
         _clockTimer.Stop();
         _raffleStateTimer.Stop();
         _automation.Dispose();
