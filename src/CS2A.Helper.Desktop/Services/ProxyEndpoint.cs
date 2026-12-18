@@ -61,7 +61,7 @@ public sealed record ProxyEndpoint(
             throw new UriFormatException("Неверный формат прокси. Примеры: host:port, host:port:login:password или socks5://login:password@host:port.");
 
         var scheme = uri.Scheme.ToLowerInvariant();
-        if (scheme == "socks5h") scheme = "socks5";
+        if (scheme is "socks5h" or "socks") scheme = "socks5";
         if (scheme is not ("http" or "https" or "socks4" or "socks4a" or "socks5"))
             throw new UriFormatException("Поддерживаются HTTP, HTTPS, SOCKS4, SOCKS4a и SOCKS5.");
 
