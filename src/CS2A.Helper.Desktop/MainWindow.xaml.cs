@@ -679,16 +679,22 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(proxy)) { ProfileProxyStatusText.Text = "Сначала введи прокси. Браузер без прокси не запускается."; return; }
         try
         {
-            _ = ProxyEndpoint.Parse(proxy);
-            if (!proxy.Contains("://", StringComparison.Ordinal))
+            var parsedCandidates = ProxyEndpoint.ParseCandidates(proxy);
+            if (parsedCandidates.Count == 0)
+                throw new UriFormatException("Не найдено ни одного прокси в поддерживаемом формате.");
+            if (parsedCandidates.Count > 1 || !proxy.Contains("://", StringComparison.Ordinal))
             {
-                ProfileProxyStatusText.Text = "Тип прокси не указан. Автоматически проверяю HTTP, HTTPS и SOCKS5…";
+                ProfileProxyStatusText.Text = "Определяю тип прокси и проверяю HTTP, HTTPS и SOCKS5…";
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
                 var detected = await TestProxyCandidatesAsync(profileId, proxy, timeout.Token);
                 if (!detected.Success)
                     throw new InvalidOperationException($"Не удалось определить рабочий протокол прокси. {detected.Message}");
                 proxy = detected.Proxy;
                 ProfileProxyBox.Text = proxy;
+            }
+            else
+            {
+                proxy = parsedCandidates[0];
             }
             var previousProxy = AccountStore.GetProxy(profileId);
             if (!string.Equals(previousProxy ?? "", proxy, StringComparison.Ordinal))
