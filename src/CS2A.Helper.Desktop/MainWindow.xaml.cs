@@ -587,20 +587,74 @@ public partial class MainWindow : Window
         AccountProxyStatusText.Text = ProfileProxyStatusText.Text;
     }
 
+    private async Task<(string Proxy, bool Success, string Message, long ElapsedMs)> TestProxyCandidatesAsync(
+        string profileId, string rawInput, CancellationToken token)
+    {
+        var candidates = ProxyEndpoint.ParseCandidates(rawInput);
+        if (candidates.Count == 0)
+            throw new UriFormatException("Не найдено ни одного прокси в поддерживаемом формате.");
+
+        using var limit = new SemaphoreSlim(3, 3);
+        var results = await Task.WhenAll(candidates.Select(async candidate =>
+        {
+            await limit.WaitAsync(token);
+            try
+            {
+                var result = await _api.TestProxyAsync(profileId, candidate, token);
+                return (Proxy: candidate, Success: result.Success, Message: result.Message, ElapsedMs: result.ElapsedMs);
+            }
+            finally { limit.Release(); }
+        }));
+
+        foreach (var result in results)
+        {
+            var address = ProxyEndpoint.Parse(result.Proxy)?.Address ?? "proxy";
+            _logger.Write("proxy", $"{address} · {result.Message}", result.Success ? "ok" : "warning");
+        }
+
+        var best = results.Where(x => x.Success)
+            .OrderBy(x => ExtractTcpPing(x.Message))
+            .ThenBy(x => x.ElapsedMs)
+            .FirstOrDefault();
+        return best.Proxy is not null
+            ? best
+            : results.OrderBy(x => x.ElapsedMs).First();
+    }
+
+    private static long ExtractTcpPing(string message)
+    {
+        const string marker = "TCP ping ";
+        var start = message.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return long.MaxValue;
+        start += marker.Length;
+        var end = message.IndexOf(' ', start);
+        if (end < 0) end = message.Length;
+        return long.TryParse(message[start..end], out var value) ? value : long.MaxValue;
+    }
+
     private async void AccountProxyTest_Click(object sender, RoutedEventArgs e)
     {
         EnsureSingleAccountDraft();
-        var proxy = AccountProxyBox.Text.Trim();
+        var rawInput = AccountProxyBox.Text.Trim();
         try
         {
-            _ = ProxyEndpoint.Parse(proxy);
-            if (string.IsNullOrWhiteSpace(proxy)) throw new UriFormatException("Укажи прокси.");
-            AccountProxyStatusText.Text = "Проверяю HTTPS cs2a.run через прокси…";
-            _logger.Write("proxy", $"Проверка HTTPS cs2a.run через {ProxyEndpoint.Parse(proxy)?.Address}.", "info");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var result = await _api.TestProxyAsync(BrowserProfileId!, proxy, timeout.Token);
-            AccountProxyStatusText.Text = result.Message;
-            _logger.Write("proxy", result.Message + $" · {result.ElapsedMs} мс.", result.Success ? "ok" : "bad");
+            var candidates = ProxyEndpoint.ParseCandidates(rawInput);
+            if (candidates.Count == 0) throw new UriFormatException("Укажи один прокси или список строк.");
+            AccountProxyStatusText.Text = candidates.Count > 1
+                ? $"Проверяю список: {candidates.Count} прокси…"
+                : "Проверяю HTTPS cs2a.run через прокси…";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
+            var result = await TestProxyCandidatesAsync(BrowserProfileId!, rawInput, timeout.Token);
+            if (result.Success)
+            {
+                AccountProxyBox.Text = result.Proxy;
+                ProfileProxyBox.Text = result.Proxy;
+            }
+            var address = ProxyEndpoint.Parse(result.Proxy)?.Address ?? "proxy";
+            AccountProxyStatusText.Text = result.Success
+                ? $"Выбран {address}. {result.Message}"
+                : $"Рабочий прокси не найден. {result.Message}";
+            _logger.Write("proxy", $"Результат проверки списка: {address} · {result.Message}", result.Success ? "ok" : "bad");
         }
         catch (Exception ex) { AccountProxyStatusText.Text = ex.Message; }
     }
@@ -864,21 +918,26 @@ public partial class MainWindow : Window
             ProfileProxyStatusText.Text = "Сначала создай или выбери профиль.";
             return;
         }
-        var value = ProfileProxyBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(value))
+        var rawInput = ProfileProxyBox.Text.Trim();
+        var candidates = ProxyEndpoint.ParseCandidates(rawInput);
+        if (candidates.Count == 0)
         {
-            ProfileProxyStatusText.Text = "Укажи прокси перед проверкой.";
+            ProfileProxyStatusText.Text = "Укажи один прокси или вставь список строк.";
             return;
         }
 
-        ProfileProxyStatusText.Text = "Проверяю HTTPS cs2a.run через прокси…";
+        ProfileProxyStatusText.Text = candidates.Count > 1
+            ? $"Проверяю список: {candidates.Count} прокси…"
+            : "Проверяю HTTPS cs2a.run через прокси…";
         try
         {
-            _logger.Write("proxy", $"Проверка HTTPS cs2a.run через {ProxyEndpoint.Parse(value)?.Address}.", "info");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var result = await _api.TestProxyAsync(profile.Id, value, timeout.Token);
-            ProfileProxyStatusText.Text = result.Message;
-            _logger.Write("proxy", result.Message + $" · {result.ElapsedMs} мс.", result.Success ? "ok" : "bad");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
+            var result = await TestProxyCandidatesAsync(profile.Id, rawInput, timeout.Token);
+            var address = ProxyEndpoint.Parse(result.Proxy)?.Address ?? "proxy";
+            if (result.Success) ProfileProxyBox.Text = result.Proxy;
+            ProfileProxyStatusText.Text = result.Success
+                ? $"Выбран {address}. {result.Message}"
+                : $"Рабочий прокси не найден. {result.Message}";
             _logger.Write("account", ProfileProxyStatusText.Text, result.Success ? "ok" : "warning");
         }
         catch (Exception ex)
@@ -886,25 +945,6 @@ public partial class MainWindow : Window
             ProfileProxyStatusText.Text = $"Ошибка проверки: {ex.Message}";
             _logger.Write("account", $"Проверка прокси: {ex.Message}", "warning");
         }
-    }
-
-    private void StopAccountBoundAutomation()
-    {
-        StopSpamLoop("Автоматизация остановлена перед сменой аккаунта");
-        _automation.StopFarm();
-        _automation.StopRaffles();
-        _settings.FarmAutoClaim = false;
-        _settings.RafflesAutoJoin = false;
-        // Keep the selected raffle list as a preference; only stop execution while switching profiles.
-        _loadingProfileSettings = true;
-        try
-        {
-            FarmAutoClaimCheck.IsChecked = false;
-            RafflesAutoCheck.IsChecked = false;
-        }
-        finally { _loadingProfileSettings = false; }
-        _settings.Save();
-        RefreshRaffleAutoButtons();
     }
 
     private void ResetBrowserForAccount()
