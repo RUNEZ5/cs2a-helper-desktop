@@ -1486,7 +1486,7 @@ public partial class MainWindow : Window
 
             var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CS2A Helper", "Chromium");
-            var profile = Path.Combine(root, "Profiles", accountId);
+            var profile = Path.Combine(root, accountId);
             Directory.CreateDirectory(profile);
             _authBrowserRequestContext = new RequestContext(new RequestContextSettings { CachePath = profile });
 
