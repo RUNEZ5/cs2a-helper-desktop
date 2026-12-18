@@ -160,7 +160,7 @@ public sealed class Cs2aApiClient : IDisposable
 
                     var ipText = string.IsNullOrWhiteSpace(externalIp) ? "" : $" · внешний IP {externalIp}";
                     return (true,
-                        $"Прокси и браузерный HTTP(S)-маршрут доступны · TCP {tcpPing} мс · {new Uri(target).Host} · HTTP {(int)response.StatusCode}{ipText}.",
+                        $"Прокси и браузерный HTTP(S)-маршрут доступны · TCP ping {tcpPing} мс · {new Uri(target).Host} · HTTP {(int)response.StatusCode}{ipText}.",
                         stopwatch.ElapsedMilliseconds);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or
