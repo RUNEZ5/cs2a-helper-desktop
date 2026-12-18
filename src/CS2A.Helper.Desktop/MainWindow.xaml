@@ -358,7 +358,7 @@
           <TextBlock Text="ТЕКУЩИЙ АККАУНТ CS2A" Style="{StaticResource Eyebrow}"/>
           <TextBlock Text="Для подписки без мультиаккаунта регистрация и запись формата чата выполняются здесь. Укажи прокси, открой браузер вручную и сохрани регистрацию после входа." FontSize="11" Foreground="#94A1AF" Margin="0,6,0,10" TextWrapping="Wrap"/>
           <TextBlock Text="ПРОКСИ АККАУНТА" Style="{StaticResource Eyebrow}"/>
-          <TextBox x:Name="AccountProxyBox" Style="{StaticResource FieldBox}" MinHeight="40" ToolTip="host:port:login:password | login:password@host:port | socks5://login:password@host:port"/>
+          <TextBox x:Name="AccountProxyBox" Style="{StaticResource FieldBox}" Height="82" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" ToolTip="Один прокси или список строк: host:port:login:password | login:password@host:port | socks5://login:password@host:port"/>
           <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
            <Button Content="ОТКРЫТЬ БРАУЗЕР С ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="AccountProxyBrowser_Click"/>
            <Button Content="ПРОВЕРИТЬ ПРОКСИ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AccountProxyTest_Click"/>
@@ -405,8 +405,8 @@
           <Border Style="{StaticResource PanelBorder}" Margin="9,0,0,10" Padding="18">
            <StackPanel>
             <TextBlock Text="ПРОКСИ ВЫБРАННОГО ПРОФИЛЯ" Style="{StaticResource Eyebrow}"/>
-            <TextBlock Text="Поддерживаются HTTP, HTTPS, SOCKS4/4a и SOCKS5, в том числе прокси с авторизацией. Форматы: host:port, host:port:login:password, login:password@host:port или socks5://login:password@host:port." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
-            <TextBox x:Name="ProfileProxyBox" Height="40" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="host:port:login:password | http://login:password@host:port | https://host:port | socks5://login:password@host:1080 | socks4a://host:1080"/>
+            <TextBlock Text="Поддерживаются HTTP, HTTPS, SOCKS4/4a и SOCKS5 с авторизацией. Вставь один прокси или список строк — приложение проверит их и выберет самый быстрый рабочий по TCP ping." FontSize="11" Foreground="#94A1AF" Margin="0,7,0,10" TextWrapping="Wrap"/>
+            <TextBox x:Name="ProfileProxyBox" Height="82" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="10,8" Background="#111C2A" Foreground="#DCE8F5" BorderBrush="#344B63" BorderThickness="1" ToolTip="Один прокси или список строк: host:port:login:password | http://login:password@host:port | https://host:port | socks5://login:password@host:1080 | socks4a://host:1080"/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,5">
              <Button Content="СОХРАНИТЬ ПРОКСИ" Style="{StaticResource PrimaryButton}" Click="ProfileProxySave_Click"/>
              <Button Content="ПРОВЕРИТЬ СОЕДИНЕНИЕ" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ProfileProxyTest_Click"/>
