@@ -77,7 +77,7 @@ public sealed record ProxyEndpoint(
             password = credentials.Length > 1 ? Uri.UnescapeDataString(credentials[1]) : "";
         }
 
-        if (scheme == "socks4" && !string.IsNullOrEmpty(password))
+        if (scheme is "socks4" or "socks4a" && !string.IsNullOrEmpty(password))
             throw new UriFormatException("SOCKS4 не поддерживает пароль. Используй SOCKS4a или SOCKS5.");
 
         if (scheme == "socks5" && (Encoding.UTF8.GetByteCount(username ?? "") > 255 ||
