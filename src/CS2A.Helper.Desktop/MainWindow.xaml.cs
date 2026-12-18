@@ -754,7 +754,8 @@ public partial class MainWindow : Window
         StopAccountBoundAutomation();
         var activeProfile = CredentialStore.GetActiveAccount();
         if (activeProfile is not null) _api.InvalidateProfile(activeProfile.Id);
-        ResetBrowserForAccount();
+        if (activeProfile is not null) DisposeBrowserSession(activeProfile.Id);
+        else ResetBrowserForAccount();
         CredentialStore.Clear();
         if (activeProfile is not null) DeleteProfileLocalData(activeProfile.Id);
         var nextProfileId = CredentialStore.GetActiveAccount()?.Id;
@@ -1140,6 +1141,7 @@ public partial class MainWindow : Window
             if (!MultiAccountEnabled && !string.IsNullOrWhiteSpace(_replacedProfileId) && _replacedProfileId != profileId)
             {
                 var replaced = _replacedProfileId;
+                DisposeBrowserSession(replaced);
                 AccountStore.Remove(replaced);
                 DeleteProfileLocalData(replaced);
                 _api.InvalidateProfile(replaced);
@@ -1241,10 +1243,8 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
         if (removingActive)
-        {
             StopAccountBoundAutomation();
-            ResetBrowserForAccount();
-        }
+        DisposeBrowserSession(selected.Id);
         AccountStore.Remove(selected.Id);
         DeleteProfileLocalData(selected.Id);
         _api.InvalidateProfile(selected.Id);
