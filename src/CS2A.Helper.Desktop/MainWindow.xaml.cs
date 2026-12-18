@@ -644,7 +644,7 @@ public partial class MainWindow : Window
             if (candidates.Count == 0) throw new UriFormatException("Укажи один прокси или список строк.");
             AccountProxyStatusText.Text = candidates.Count > 1
                 ? $"Проверяю список: {candidates.Count} прокси…"
-                : "Проверяю HTTPS cs2a.run через прокси…";
+                : "Проверяю внешний HTTPS-маршрут через прокси…";
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(candidates.Count > 1 ? 90 : 20));
             var result = await TestProxyCandidatesAsync(BrowserProfileId!, rawInput, timeout.Token);
             if (result.Success)
@@ -1584,10 +1584,14 @@ public partial class MainWindow : Window
             var preferenceResult = await Cef.UIThreadTaskFactory.StartNew(() =>
             {
                 var accepted = _authBrowserRequestContext.SetPreference("proxy", proxyPreferences, out var error);
-                return (Accepted: accepted, Error: error);
+                var webrtcAccepted = _authBrowserRequestContext.SetPreference(
+                    "webrtc.ip_handling_policy", "disable_non_proxied_udp", out var webrtcError);
+                return (Accepted: accepted, Error: error, WebRtcAccepted: webrtcAccepted, WebRtcError: webrtcError);
             });
             if (!preferenceResult.Accepted)
                 throw new InvalidOperationException($"Chromium не принял настройки прокси: {preferenceResult.Error}");
+            if (!preferenceResult.WebRtcAccepted)
+                _logger.Write("proxy", $"Chromium не принял ограничение WebRTC UDP: {preferenceResult.WebRtcError}", "warning");
 
             const string bridgeScript = """
                 (() => {
@@ -1621,7 +1625,7 @@ public partial class MainWindow : Window
             {
                 if (!args.Frame.IsMain) return;
                 _logger.Write("proxy", $"Chromium загрузил страницу · HTTP {args.HttpStatusCode} · {args.Frame.Url}", "ok");
-                navigation.TrySetResult(true);
+                navigation.TrySetResult(args.HttpStatusCode > 0);
             };
             browser.LoadError += (_, args) =>
             {
@@ -1629,13 +1633,36 @@ public partial class MainWindow : Window
                 _logger.Write("proxy", $"Ошибка Chromium при загрузке {args.FailedUrl}: {args.ErrorText}", "bad");
                 navigation.TrySetResult(false);
             };
-            // Chromium process failures are reported through LoadError and the CEF log.
+            // Confirm the route from the actual CEF browser, not just from HttpClient.
+            // A proxy can be healthy while a particular destination (including cs2a.run)
+            // is blocked by its provider, so probe independent HTTPS hosts first.
+            var browserRouteVerified = false;
+            foreach (var probeUrl in new[]
+            {
+                "https://api.ipify.org?format=json",
+                "https://www.cloudflare.com/cdn-cgi/trace",
+                "https://example.com/"
+            })
+            {
+                navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _logger.Write("proxy", $"Проверяю Chromium-маршрут: {new Uri(probeUrl).Host}", "info");
+                browser.Load(probeUrl);
+                try
+                {
+                    browserRouteVerified = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                }
+                catch (TimeoutException) { browserRouteVerified = false; }
+                if (browserRouteVerified) break;
+            }
+            if (!browserRouteVerified)
+                throw new InvalidOperationException("Сам Chromium не смог пройти независимую HTTPS-проверку через прокси. Смотри ошибки Chromium в журнале.");
 
-            _logger.Write("proxy", $"Открываю cs2a.run через локальный прокси-мост ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}).", "info");
+            _logger.Write("proxy", $"Chromium подтвердил внешний маршрут через прокси ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}). Открываю CS2A.", "ok");
+            navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             browser.Load("https://cs2a.run");
             var loaded = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
             if (!loaded)
-                throw new InvalidOperationException("Chromium не смог загрузить cs2a.run. Подробности есть в журнале прокси.");
+                throw new InvalidOperationException("Прокси работает в Chromium, но cs2a.run недоступен через этот прокси. Это ограничение маршрута/сайта, а не ошибка проверки самого прокси.");
 
             if (!ReferenceEquals(_authBrowser, browser) || BrowserProfileId != accountId) return;
             _authBrowserReady = true;
