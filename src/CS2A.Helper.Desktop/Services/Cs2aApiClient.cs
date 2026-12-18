@@ -222,7 +222,7 @@ public sealed class Cs2aApiClient : IDisposable
         {
             var proxy = new WebProxy(new Uri(endpoint.Address));
             if (endpoint.HasCredentials)
-                proxy.Credentials = new NetworkCredential(endpoint.Username, endpoint.Password ?? "");
+                proxy.Credentials = new NetworkCredential(endpoint.Username ?? "", endpoint.Password ?? "");
             handler.Proxy = proxy;
         }
 
