@@ -1621,15 +1621,20 @@ public partial class MainWindow : Window
                 args.Frame.ExecuteJavaScriptAsync(injectionScript);
             };
             var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var expectedNavigationHost = "";
             browser.FrameLoadEnd += (_, args) =>
             {
-                if (!args.Frame.IsMain) return;
+                if (!args.Frame.IsMain ||
+                    !Uri.TryCreate(args.Frame.Url, UriKind.Absolute, out var loadedUri) ||
+                    !loadedUri.Host.Equals(expectedNavigationHost, StringComparison.OrdinalIgnoreCase)) return;
                 _logger.Write("proxy", $"Chromium загрузил страницу · HTTP {args.HttpStatusCode} · {args.Frame.Url}", "ok");
                 navigation.TrySetResult(args.HttpStatusCode > 0);
             };
             browser.LoadError += (_, args) =>
             {
-                if (!args.Frame.IsMain) return;
+                if (!args.Frame.IsMain ||
+                    !Uri.TryCreate(args.FailedUrl, UriKind.Absolute, out var failedUri) ||
+                    !failedUri.Host.Equals(expectedNavigationHost, StringComparison.OrdinalIgnoreCase)) return;
                 _logger.Write("proxy", $"Ошибка Chromium при загрузке {args.FailedUrl}: {args.ErrorText}", "bad");
                 navigation.TrySetResult(false);
             };
@@ -1645,7 +1650,8 @@ public partial class MainWindow : Window
             })
             {
                 navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _logger.Write("proxy", $"Проверяю Chromium-маршрут: {new Uri(probeUrl).Host}", "info");
+                expectedNavigationHost = new Uri(probeUrl).Host;
+                _logger.Write("proxy", $"Проверяю Chromium-маршрут: {expectedNavigationHost}", "info");
                 browser.Load(probeUrl);
                 try
                 {
@@ -1659,6 +1665,7 @@ public partial class MainWindow : Window
 
             _logger.Write("proxy", $"Chromium подтвердил внешний маршрут через прокси ({endpoint.Scheme}, {endpoint.Host}:{endpoint.Port}). Открываю CS2A.", "ok");
             navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            expectedNavigationHost = "cs2a.run";
             browser.Load("https://cs2a.run");
             var loaded = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(45));
             if (!loaded)
