@@ -91,6 +91,8 @@ public partial class MainWindow : Window
         LoadProtectedFields();
         SubscriptionInfoText.Text = DescribeSubscription(_license);
         _logger.EntryAdded += Logger_EntryAdded;
+        foreach (var entry in _logger.ReadRecent("spam", 30))
+            AddLogRow(SpamActivityLog, entry, true);
         _automation.StateChanged += Automation_StateChanged;
         _telegram.StatusChanged += Telegram_StatusChanged;
         _telegram.CodeFound += Telegram_CodeFound;
@@ -947,6 +949,7 @@ public partial class MainWindow : Window
             _spamCts = cts;
             SetPulse(DashboardPromoPulse, true);
             SpamStateText.Text = "Автоотправка активна · ожидание ответа";
+            SetSpamActivityState("АКТИВНО · ожидание ответа сервера", true);
             _logger.Write("spam", "Автоматизация чата запущена", "ok");
             _ = SpamLoopAsync(message, jwt, cts.Token);
             UpdateAutomationVisuals(_automation.Snapshot);
@@ -979,6 +982,7 @@ public partial class MainWindow : Window
                     failures = 0;
                     sent++;
                     SpamStateText.Text = $"Работает · отправлено: {sent}";
+                    SetSpamActivityState($"РАБОТАЕТ · {sent} отправлено · ответ {DateTime.Now:HH:mm:ss}", true);
                     if (sent == 1 || sent % 10 == 0) _logger.Write("spam", $"Отправлено сообщений: {sent}", "ok");
                 }
                 else
@@ -987,6 +991,7 @@ public partial class MainWindow : Window
                     var error = result.RootElement.TryGetProperty("error", out var errorValue)
                         ? errorValue.GetString() : "сервер отклонил запрос";
                     SpamStateText.Text = $"Ошибка отправки ({failures}/5): {error}";
+                    SetSpamActivityState($"ОШИБКА · {failures}/5 · {error}", false);
                     _logger.Write("spam", SpamStateText.Text, "bad");
                     if (failures >= 5)
                     {
@@ -1019,6 +1024,14 @@ public partial class MainWindow : Window
 
     private void SpamStop_Click(object sender, RoutedEventArgs e) => StopSpamLoop("Остановлено пользователем");
 
+    private void SetSpamActivityState(string message, bool active)
+    {
+        SpamActivityStatusText.Text = message;
+        SpamActivityStatusText.Foreground = new SolidColorBrush(active
+            ? Color.FromRgb(134, 184, 232)
+            : Color.FromRgb(221, 151, 112));
+    }
+
     private void StopSpamLoop(string reason)
     {
         var cts = _spamCts;
@@ -1028,6 +1041,7 @@ public partial class MainWindow : Window
         if (SiteBrowser.CoreWebView2 is not null)
             _ = SiteBrowser.CoreWebView2.ExecuteScriptAsync("window.__cs2aConfig(false, '');");
         SpamStateText.Text = reason;
+        SetSpamActivityState($"ОСТАНОВЛЕНО · {reason}", false);
         if (cts is not null) _logger.Write("spam", reason, "info");
         UpdateAutomationVisuals(_automation.Snapshot);
     }
@@ -1062,7 +1076,6 @@ public partial class MainWindow : Window
         AddSectionLogWidget("Promo", PromoPage);
         AddSectionLogWidget("Farm", FarmPage);
         AddSectionLogWidget("Raffles", RafflesPage);
-        AddSectionLogWidget("Spam", SpamPage);
         AddSectionLogWidget("Account", AccountPage);
         AddSectionLogWidget("Settings", SettingsPage);
     }
@@ -1101,6 +1114,9 @@ public partial class MainWindow : Window
         }
         AddLogRow(LogEntries, entry, false);
         AddLogRow(DashboardActivity, entry, true);
+        if (entry.Module.Equals("spam", StringComparison.OrdinalIgnoreCase) ||
+            entry.Module.Equals("chat", StringComparison.OrdinalIgnoreCase))
+            AddLogRow(SpamActivityLog, entry, true);
         var section = SectionForModule(entry.Module);
         if (section is not null && _sectionLogPanels.TryGetValue(section, out var panel)) AddLogRow(panel, entry, true);
     }
