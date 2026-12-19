@@ -26,7 +26,7 @@ public sealed class AppLogger
             var entries = new List<LogEntry>();
             foreach (var line in File.ReadLines(_file))
             {
-                var parts = line.Split(new[] { "\\t", "\\\\t" }, 4, StringSplitOptions.None);
+                var parts = line.Split(new[] { "\t", "\\t" }, 4, StringSplitOptions.None);
                 if (parts.Length != 4 ||
                     !parts[2].Equals(module, StringComparison.OrdinalIgnoreCase) ||
                     !DateTimeOffset.TryParse(parts[0], out var timestamp))
